@@ -1,0 +1,148 @@
+---
+title: "Pràctica 3: Neteja i anàlisi de les dades"
+subtitle: "Tipologia i cicle de vida de les dades (M2.951)"
+author: "Alexandre Garriga · Pau Ubach Dachs"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+lang: ca
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    number_sections: false
+    df_print: kable
+---
+
+```{r setup, include=FALSE}
+# Per defecte el PDF mostra només resultats (echo = FALSE) per respectar el límit de 20 pàgines definit a l'enunciat.
+# Els chunks que volem mostrar posme echo = TRUE.
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 7, fig.height = 4)
+library(here)
+library(knitr)
+library(tidyverse)
+```
+
+**Enllaç al repositori Git:** <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>
+
+# 1. Descripció del dataset
+
+El dataset recull ofertes de feina reals de perfils de dades (Data Scientist, Data Engineer, ML Engineer…) publicades a Welcome to the Jungle i obtingudes per web scraping a la Pràctica 1. Inclou diversos camps de la oferta, com ara el salari, ubicació, modalitat de treball i tecnologies requerides.
+
+El mercat laboral de dades canvia ràpid: les tecnologies demanades evolucionen cada any i les forquilles salarials són molt àmplies. Saber quins factors expliquen el salari és útil per a professionals, estudiants i empreses: per decidir quines tecnologies aprendre, per tenir dades per negociar el salari amb seguretat i per situar les ofertes d'una empresa respecte del mercat.
+
+```{r load}
+# La llibreria here construeix les rutes des de l'arrel del projecte
+path <- here("data", "wttj_job_offers.csv")
+# Càrrega del CSV original de la PAC1
+df <- read_csv(path, show_col_types = FALSE)
+
+# Dades generals del dataset
+n_recs <- nrow(df)
+n_vars <- ncol(df)
+n_duplicates <- sum(duplicated(df$job_id))
+n_companies <- n_distinct(df$company)
+start_date <- format(min(as.Date(df$scraped_at)), "%d/%m/%Y")
+end_date <- format(max(as.Date(df$scraped_at)), "%d/%m/%Y")
+```
+
+El dataset té **`r n_recs` registres** i **`r n_vars` variables**. Cada fila és una oferta única (`r n_duplicates` `job_id` duplicats), de `r n_companies` empreses diferents, extreta entre el `r start_date` i el `r end_date`.
+
+Les variables es poden agrupar en:
+
+- **Salari:** `salary_min`, `salary_max`, `salary_currency`, `salary_unit`.
+- **Característiques de l'oferta:** `searched_role`, `title`, `experience_months`, `remote_policy`, `employment_type`, `contract_type`, `date_posted`.
+- **Empresa i ubicació:** `company`, `company_size`, `company_website`, `location_city`, `location_region`, `location_country`.
+- **Competències:** `tech_stack`, `skills_badges`, `skills_all`.
+- **Identificadors del scraping:** `job_id`, `job_url`, `scraped_at`.
+
+```{r nulls}
+# Construim una taula que compta només les variables amb valors en blanc (la resta en tenen 0) i el seu percentatge
+tibble(variable = names(df),
+  type     = map_chr(df, ~ class(.x)[1]),
+  pct_na   = round(colMeans(is.na(df)) * 100, 1)) %>%
+  filter(pct_na > 0) %>%
+  arrange(desc(pct_na)) %>%
+  kable(col.names = c("Variable", "Tipus", "% NA"),
+        caption = "Variables amb valors NA (% sobre el total)")
+```
+
+```{r countries}
+# Ofertes per país (% sobre el total) i mediana salarial (punt mig del rang salarial de cada oferta).
+# Es compten totes les ofertes; la mediana es calcula només amb salaris anuals
+# i en la moneda principal de cada país, perquè siguin comparables.
+# rowMeans amb na.rm = TRUE fa que si falta un extrem de la forquilla, s'utilitza l'altre.
+country_summary <- df %>%
+  mutate(salary_mid = rowMeans(across(c(salary_min, salary_max)), na.rm = TRUE)) %>%
+  group_by(location_country) %>%
+  summarise(
+    offers        = n(),
+    currency      = names(which.max(table(salary_currency))),
+    median_salary = median(salary_mid[salary_unit == "YEAR" & salary_currency == currency],
+                           na.rm = TRUE)
+  ) %>%
+  mutate(pct = round(offers / sum(offers) * 100, 1)) %>%
+  arrange(desc(offers)) %>%
+  select(location_country, offers, pct, currency, median_salary)
+
+# Xifres que es fan servir al text
+us_stats      <- filter(country_summary, location_country == "US")
+fr_stats      <- filter(country_summary, location_country == "FR")
+n_salary_na   <- sum(is.na(df$salary_min) & is.na(df$salary_max))               # sense cap extrem
+pct_salary_na <- round(mean(is.na(df$salary_min) | is.na(df$salary_max)) * 100, 1)  # falta un extrem
+pct_tech_na   <- round(mean(is.na(df$tech_stack)) * 100, 1)
+
+country_summary %>%
+  head(5) %>%
+  kable(col.names = c("País", "Ofertes", "% del total", "Moneda", "Mediana salarial anual"),
+        format.args = list(big.mark = "."),
+        caption = "Ofertes i mediana salarial per país (top 5 amb més ofertes)")
+```
+
+Les taules anteriors mostren tres aspectes que orienten l'anàlisi:
+
+- **El mercat dels EUA conté la major part de les ofertes:** concentra el `r us_stats$pct` % de les ofertes.
+- **Els salaris no són comparables entre països:** la mediana anual als EUA és de `r format(us_stats$median_salary, big.mark = ".")` USD, mentre que a França, el segon país amb més ofertes, és de `r format(fr_stats$median_salary, big.mark = ".")` EUR.
+- **Les variables clau que volem utilitzar estan ben informades:** `r n_salary_na` ofertes no tenen cap dada de salari i només a un `r pct_salary_na` % li falta un dels extrems de la forquilla; les tecnologies falten en un `r pct_tech_na` %. Totes dues variables contenen pocs valors buits i per tant són vàlides per l'anàlisi.
+
+A partir d'aquestes observacions, considerem centrar l'anàlisis en el mercat dels Estats Units i plantegem la següent pregunta:
+
+**Pregunta de recerca:** *Quins factors determinen el salari de les ofertes de feina en dades als Estats Units i, en concret, quines tecnologies estan associades a salaris més alts?*
+
+# 2. Integració i selecció de les dades d'interès
+
+# 3. Neteja de les dades
+
+## 3.1. Zeros, elements buits i valors que indiquen pèrdua de dades
+
+## 3.2. Tipus de dada de cada atribut
+
+## 3.3. Valors extrems
+
+## 3.4. Altres mètodes de neteja
+
+```{r export}
+# write_csv(df_clean, here("data", "wttj_job_offers_final.csv"))
+```
+
+# 4. Anàlisi de les dades
+
+## 4.1. Model supervisat i no supervisat
+
+## 4.2. Contrast d'hipòtesi
+
+# 5. Representació dels resultats
+
+# 6. Resolució del problema
+
+# 7. Codi
+
+El codi complet és en aquest document RMarkdown i al repositori: <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>
+
+# 8. Vídeo
+
+Enllaç al vídeo (Google Drive UOC): <PENDENT>
+
+# Taula de contribucions
+
+| Contribucions              | Signatura |
+|----------------------------|-----------|
