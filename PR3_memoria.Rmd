@@ -17,29 +17,23 @@ output:
     df_print: kable
 ---
 
-```{r setup, include=FALSE}
-# Per defecte el PDF només mostra els resultats (echo = FALSE), per respectar el límit de 20 pàgines.
-# Als blocs que es volen mostrar s'hi posa echo = TRUE.
+<!-- Codi font dels chunks: es defineix aquí i s'executa al punt corresponent de la memòria. -->
+
+```{r apartat-0-configuracio, eval=FALSE, include=FALSE}
+# El cos de la memòria mostra els resultats; el codi es recull a l'apartat 7.
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
                       fig.align = "center", fig.width = 7, fig.height = 4)
 library(here)
 library(kableExtra)
 library(knitr)
 library(tidyverse)
+library(tidymodels)
 
 # Separador decimal en català
 options(OutDec = ",")
 ```
 
-**Enllaç al repositori Git:** <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>
-
-# 1. Descripció del dataset
-
-El dataset recull ofertes de feina reals de perfils de dades (Data Scientist, Data Engineer, ML Engineer…) publicades a Welcome to the Jungle i obtingudes per web scraping a la Pràctica 1. Per a cada oferta inclou informació diversa, com ara el rol, l'experiència requerida, el salari (forquilla, moneda i període), el tipus de contracte, la modalitat de treball, la ubicació, la data de publicació i les tecnologies demanades, així com el nom i la mida de l'empresa.
-
-El mercat laboral de dades canvia de pressa: les tecnologies demanades evolucionen cada any i les forquilles salarials són molt àmplies. Saber quins factors expliquen el salari és útil per a professionals, estudiants i empreses: per decidir quines tecnologies aprendre, per tenir dades per negociar el salari amb seguretat i per situar les ofertes d'una empresa respecte del mercat.
-
-```{r load}
+```{r apartat-1-load, eval=FALSE, include=FALSE}
 # La llibreria here construeix les rutes des de l'arrel del projecte
 path <- here("data", "wttj_job_offers.csv")
 # Càrrega del CSV original de la Pràctica 1
@@ -54,17 +48,7 @@ start_date   <- format(min(as.Date(df$scraped_at)), "%d/%m/%Y")
 end_date     <- format(max(as.Date(df$scraped_at)), "%d/%m/%Y")
 ```
 
-El dataset té **`r format(n_recs, big.mark = ".")` registres** i **`r n_vars` variables**. Cada fila té un `job_id` únic, tot i que a l'apartat 3 es detecten ofertes repetides amb identificadors diferents. Les ofertes, de `r n_companies` empreses, es van extreure entre el `r start_date` i el `r end_date`.
-
-Les variables es poden agrupar en:
-
-- **Salari:** `salary_min`, `salary_max`, `salary_currency`, `salary_unit`.
-- **Característiques de l'oferta:** `searched_role`, `title`, `experience_months`, `remote_policy`, `employment_type`, `contract_type`, `date_posted`.
-- **Empresa i ubicació:** `company`, `company_size`, `company_website`, `location_city`, `location_region`, `location_country`.
-- **Competències:** `tech_stack`, `skills_badges`, `skills_all`.
-- **Identificadors de l'scraping:** `job_id`, `job_url`, `scraped_at`.
-
-```{r nulls}
+```{r apartat-1-nulls, eval=FALSE, include=FALSE}
 # Percentatge de valors mancants (NA) per variable (només les que en tenen)
 tibble(
   variable = names(df),
@@ -78,7 +62,7 @@ tibble(
         caption = "Variables amb valors mancants (% sobre el total de registres)")
 ```
 
-```{r categorical_values}
+```{r apartat-1-categorical-values, eval=FALSE, include=FALSE}
 # Valors de les variables categòriques amb pocs nivells (fins a 6) i nombre d'ofertes de cadascun
 low_card_cols <- df %>%
   select(where(is.character)) %>%
@@ -102,7 +86,7 @@ tibble(
   column_spec(2, width = "12cm")
 ```
 
-```{r countries}
+```{r apartat-1-countries, eval=FALSE, include=FALSE}
 # Ofertes per país (% sobre el total) i mediana salarial (punt mig de la forquilla de cada oferta).
 # Es compten totes les ofertes: la mediana es calcula només amb salaris anuals i en la moneda
 # principal de cada país, perquè siguin comparables.
@@ -135,27 +119,7 @@ country_summary %>%
         caption = "Ofertes i mediana salarial per país (5 països amb més ofertes)")
 ```
 
-Les taules anteriors mostren tres aspectes que orienten l'anàlisi:
-
-- **El mercat dels Estats Units conté la major part de les ofertes:** concentra el `r us_stats$pct` % de les ofertes.
-- **Els salaris no són comparables entre països:** la mediana anual als Estats Units és de `r format(us_stats$median_salary, big.mark = ".")` USD, mentre que a França, el segon país amb més ofertes, és de `r format(fr_stats$median_salary, big.mark = ".")` EUR.
-- **Les variables clau estan ben informades:** totes les ofertes tenen alguna dada de salari i només a un `r pct_salary_na` % li falta un dels extrems de la forquilla; les tecnologies falten en un `r pct_tech_na` %. Totes dues variables tenen pocs valors mancants i, per tant, són vàlides per a l'anàlisi.
-
-A partir d'aquestes observacions, centrem l'anàlisi en el mercat dels Estats Units i plantegem la pregunta següent:
-
-**Pregunta de recerca:** *Quins factors s'associen al salari de les ofertes de feina del sector de les dades als Estats Units i, en concret, quines tecnologies corresponen a salaris més alts?*
-
-# 2. Integració i selecció de les dades d'interès a analitzar
-
-S'ha decidit **no integrar dades externes**, ja que el dataset original permet respondre la pregunta de recerca. Es fa una **selecció de les files i columnes** rellevants per a la pregunta i per a la neteja posterior, i es creen noves variables: la variable objectiu i una variable binària per a cada tecnologia.
-
-## 2.1. Selecció de files
-
-1. **S'utilitzen únicament ofertes dels Estats Units**, pels motius exposats a l'apartat 1 (pes dins del dataset i salaris no comparables amb els d'altres països).
-2. **S'exclouen les ofertes de pràctiques**, ja que la pregunta tracta d'ofertes de feina: el salari d'unes pràctiques no és comparable i alteraria els resultats.
-3. **S'exclouen les ofertes amb el salari en una moneda que no és USD.** En una oferta dels Estats Units no es pot saber si la moneda és correcta (i caldria convertir-la) o si és un error d'etiqueta.
-
-```{r row_selection, echo=TRUE}
+```{r apartat-2-1-row-selection, eval=FALSE, include=FALSE}
 # Ofertes dels EUA, de pràctiques i amb una moneda diferent del dòlar
 n_us        <- sum(df$location_country == "US")
 n_us_intern <- sum(df$location_country == "US" & df$contract_type %in% "Internship")
@@ -172,11 +136,7 @@ df_us <- df %>%
 stopifnot(n_us - n_us_intern - n_non_usd == nrow(df_us))
 ```
 
-Dels `r format(n_recs, big.mark = ".")` registres, `r format(n_us, big.mark = ".")` són dels Estats Units. D'aquests, se n'exclouen `r n_us_intern` de pràctiques i `r n_non_usd` amb el salari en una moneda que no és USD, i en queden `r format(nrow(df_us), big.mark = ".")`.
-
-## 2.2. Selecció de columnes
-
-```{r column_checks}
+```{r apartat-2-2-column-checks, eval=FALSE, include=FALSE}
 # Evidències per decidir quines columnes s'eliminen després del filtre:
 # nombre de valors diferents, % de mancants i, si n'hi ha un de sol, quin és
 column_checks <- tibble(
@@ -214,26 +174,13 @@ pct_badges_glued <- round(
 )
 ```
 
-- **S'eliminen:**
-    - `location_region`, l'única variable amb una proporció de valors mancants que n'impedeix l'ús (`r top_na$pct_na[1]` %). La següent amb més mancants, `location_city`, en té un `r top_na$pct_na[2]` %, que encara es pot tractar a la neteja. Com que la diferència és tan gran, no cal fixar un llindar exacte.
-    - Les columnes que només tenen un valor després del filtre (`location_country`, `salary_currency`, `salary_unit`, `contract_type` i `employment_type`). En particular, `salary_unit` confirma que tots els salaris són anuals.
-    - `skills_all`, que l'scraper de la Pràctica 1 va construir com la unió de `tech_stack` i `skills_badges` i que, per tant, no aporta informació que no tinguin totes dues; i `skills_badges`, amb soroll de l'scraping (el `r pct_badges_prefix` % comença amb el text del web "Skills we're looking for" i un `r pct_badges_glued` % té paraules enganxades). Aquesta última només es fa servir a l'apartat 3.1, com a comprovació.
-    - `job_url`, identificador de cada oferta, i `company_website` i `scraped_at`, que descriuen l'empresa o l'extracció però no l'oferta.
-- **Es mantenen** com a variables explicatives `searched_role`, `experience_months`, `remote_policy`, `company_size`, `location_city` i `tech_stack`, i `date_posted`, per si cal tenir en compte el moment de publicació a l'anàlisi. També es mantenen `job_id`, `company` i `title`, necessàries per comprovar si hi ha ofertes duplicades (apartat 3), i `salary_min` i `salary_max`, a partir de les quals es construeix la variable objectiu.
-
-```{r column_selection, echo=TRUE}
+```{r apartat-2-2-column-selection, eval=FALSE, include=FALSE}
 df_us <- df_us %>%
   select(job_id, company, title, searched_role, experience_months, remote_policy,
          company_size, location_city, date_posted, tech_stack, salary_min, salary_max)
 ```
 
-## 2.3. Creació de variables
-
-### Variable objectiu
-
-El salari es publica com una forquilla, a través de dues variables (`salary_min` i `salary_max`), i els models necessiten un sol valor. Es fa servir el **punt mig**, amb una nova variable anomenada `salary_mid`. El mínim és el que l'empresa ofereix d'entrada i el màxim, el límit de negociació, així que el punt mig aprofita tota la informació publicada.
-
-```{r target, echo=TRUE}
+```{r apartat-2-3-target, eval=FALSE, include=FALSE}
 # Coherència de la forquilla: no falta cap extrem i el mínim no supera mai el màxim
 n_missing_range <- sum(is.na(df_us$salary_min) | is.na(df_us$salary_max))
 n_inverted      <- sum(df_us$salary_min > df_us$salary_max, na.rm = TRUE)
@@ -250,13 +197,7 @@ df_us <- df_us %>% mutate(salary_mid = (salary_min + salary_max) / 2)
 range_ratio <- median(df_us$salary_max / df_us$salary_min)
 ```
 
-Totes les ofertes dels Estats Units informen dels dos extrems de la forquilla, i en cap el mínim supera el màxim. `r n_single_value` publiquen un salari únic (`salary_min` i `salary_max` tenen el mateix valor), en què el punt mig coincideix amb aquest valor. Fer servir només un extrem esbiaixaria l'objectiu, perquè les forquilles són amples: en la meitat de les ofertes, el màxim supera el mínim en més d'un `r round((range_ratio - 1) * 100)` %, i en `r n_wide` el supera més del triple.
-
-### Variables de tecnologies
-
-La segona part de la pregunta de recerca demana quines tecnologies corresponen a salaris més alts. Al dataset original, però, totes les tecnologies d'una oferta es troben en una sola columna de text (`tech_stack`, p. ex. "Python; SQL; AWS"), un format que no permet analitzar l'efecte de cada tecnologia per separat. Per això es crea una variable binària per tecnologia, amb valor 1 si l'oferta la demana i 0 si no. Només es creen per a les tecnologies que apareixen en almenys 50 ofertes (un `r round(50 / nrow(df_us) * 100, 1)` % del total). És un criteri propi: amb menys ofertes, el grup que demana la tecnologia seria massa petit per comparar-lo amb fiabilitat amb la resta.
-
-```{r tech_frequency}
+```{r apartat-2-3-tech-frequency, eval=FALSE, include=FALSE}
 # Freqüència de cada tecnologia a tech_stack (llista separada per ";")
 freq_tech <- df_us %>%
   separate_rows(tech_stack, sep = ";") %>%
@@ -265,9 +206,7 @@ freq_tech <- df_us %>%
   count(tech_stack, sort = TRUE)
 ```
 
-Hi ha `r nrow(freq_tech)` tecnologies diferents, de les quals `r sum(freq_tech$n >= 50)` apareixen en almenys 50 ofertes.
-
-```{r tech_dummies, echo=TRUE}
+```{r apartat-2-3-tech-dummies, eval=FALSE, include=FALSE}
 top_tech <- freq_tech %>% filter(n >= 50) %>% pull(tech_stack)
 
 # Nom de columna net a partir del nom de la tecnologia: "C++" -> tech_cpp, "CI/CD" -> tech_ci_cd
@@ -289,18 +228,14 @@ for (i in seq_along(top_tech)) {
 }
 ```
 
-```{r tech_top}
+```{r apartat-2-3-tech-top, eval=FALSE, include=FALSE}
 head(freq_tech, 10) %>%
   kable(col.names = c("Tecnologia", "Ofertes"),
         booktabs = TRUE,
         caption = "Tecnologies més demanades (Estats Units)")
 ```
 
-## 2.4. Resum del dataset seleccionat
-
-El dataset seleccionat té `r format(nrow(df_us), big.mark = ".")` ofertes i `r ncol(df_us)` variables, `r length(top_tech)` de les quals són les variables binàries de tecnologies.
-
-```{r summary}
+```{r apartat-2-4-summary, eval=FALSE, include=FALSE}
 # Variables numèriques: rang, mediana i % de mancants
 df_us %>%
   select(salary_mid, experience_months) %>%
@@ -327,19 +262,7 @@ df_us %>%
         caption = "Variables categòriques")
 ```
 
-# 3. Neteja de les dades
-
-La neteja es fa sobre el dataset seleccionat a l'apartat 2 (`df_us`). Cada decisió es pren a partir d'una comprovació prèvia de les dades.
-
-## Passos previs
-
-Abans de tractar els valors mancants i els valors extrems, s'unifica el format de les ciutats i s'eliminen les ofertes duplicades. D'aquesta manera, les imputacions i la detecció de valors extrems es calculen sobre ofertes úniques.
-
-### Format de les ciutats
-
-La ciutat forma part del criteri per detectar duplicats, i per això primer es revisa si una mateixa ciutat apareix escrita de maneres diferents. Els valors s'ordenen alfabèticament perquè les variants d'un mateix nom quedin juntes:
-
-```{r cities_check}
+```{r apartat-3-previs-cities-check, eval=FALSE, include=FALSE}
 # Valors de location_city abans d'unificar, amb el nombre d'ofertes de cadascun
 df_us %>%
   count(location_city) %>%
@@ -353,9 +276,7 @@ df_us %>%
   column_spec(1, width = "15cm")
 ```
 
-Hi ha tres tipus de variants: ciutats amb l'estat al final ("Mountain View, CA"), "New-York" en lloc de "New York", i els districtes de Manhattan i Brooklyn, que formen part de Nova York. Les ciutats properes però diferents (com Jersey City, a Nova Jersey, o Somerville, a l'àrea de Boston) es mantenen separades. Cal tenir en compte, a més, que les ofertes amb diverses ubicacions només conserven la primera, perquè l'scraper no recollia les addicionals.
-
-```{r cities}
+```{r apartat-3-previs-cities, eval=FALSE, include=FALSE}
 n_cities_before <- n_distinct(df_us$location_city, na.rm = TRUE)
 
 # Es treu l'estat del final ("Mountain View, CA"), s'unifica "New-York"
@@ -369,13 +290,7 @@ df_us <- df_us %>%
 n_cities_after <- n_distinct(df_us$location_city, na.rm = TRUE)
 ```
 
-El nombre de ciutats diferents passa de `r n_cities_before` a `r n_cities_after`.
-
-### Ofertes duplicades
-
-Una mateixa oferta pot aparèixer més d'una vegada amb `job_id` diferents: l'scraping la va trobar en dues cerques de rol diferents o l'empresa la va tornar a publicar.
-
-```{r duplicates_check}
+```{r apartat-3-previs-duplicates-check, eval=FALSE, include=FALSE}
 same_title_company <- df_us %>%
   group_by(title, company) %>%
   filter(n() > 1) %>%
@@ -390,11 +305,7 @@ n_diff_salary <- sum(!same_title_company$diff_city & same_title_company$diff_sal
 n_diff_both   <- sum(same_title_company$diff_city & same_title_company$diff_salary)
 ```
 
-Entre les ofertes que comparteixen títol i empresa, en `r n_diff_city` grups només canvia la ciutat, en `r n_diff_salary` només el salari i en `r n_diff_both` tots dos.
-
-Les ofertes amb el mateix títol i empresa però amb una ciutat o una forquilla diferents no es consideren duplicades: corresponen a la mateixa posició publicada en diverses oficines (on el salari sovint depèn de la ciutat) o a republicacions amb la forquilla actualitzada. Es considera duplicada, per tant, l'oferta que coincideix en títol, empresa, forquilla salarial i ciutat.
-
-```{r duplicates, echo=TRUE}
+```{r apartat-3-previs-duplicates, eval=FALSE, include=FALSE}
 # Criteri de duplicat: mateix títol, empresa, forquilla salarial i ciutat
 dup_keys     <- c("title", "company", "salary_min", "salary_max", "location_city")
 n_dup_offers <- sum(duplicated(df_us[dup_keys]))
@@ -403,11 +314,7 @@ n_dup_offers <- sum(duplicated(df_us[dup_keys]))
 df_us <- df_us %>% distinct(across(all_of(dup_keys)), .keep_all = TRUE)
 ```
 
-S'eliminen `r n_dup_offers` ofertes duplicades, i en queden `r format(nrow(df_us), big.mark = ".")`.
-
-## 3.1. Zeros, elements buits i valors que indiquen pèrdua de dades
-
-```{r missing_check}
+```{r apartat-3-1-missing-check, eval=FALSE, include=FALSE}
 # Columnes sense les variables de tecnologies (es tracten a part)
 base_cols <- df_us %>% select(-all_of(tech_cols))
 
@@ -437,11 +344,7 @@ missing_check %>%
         caption = "Valors que indiquen pèrdua de dades (Estats Units)")
 ```
 
-No hi ha textos buits ni zeros: cap oferta té el salari o l'experiència a 0. Sí que hi ha valors mancants (NA) en quatre variables, i `remote_policy` té un valor desconegut camuflat ("Remote: Not specified"). Cada cas es tracta de manera diferent.
-
-**1. Experiència requerida (`experience_months`).** Es pot imputar, perquè falta en pocs casos.
-
-```{r experience_na}
+```{r apartat-3-1-experience-na, eval=FALSE, include=FALSE}
 # Mediana d'experiència dels rols que tenen valors mancants
 exp_by_role <- df_us %>%
   filter(searched_role %in% searched_role[is.na(experience_months)]) %>%
@@ -462,15 +365,11 @@ salary_exp_ok <- median(df_us$salary_mid[!is.na(df_us$experience_months)])
 exp_min <- min(df_us$experience_months, na.rm = TRUE)
 ```
 
-Els `r n_exp_na` valors mancants es reparteixen entre `r n_roles_na` rols, que tenen tots la mateixa mediana d'experiència, igual a la global (`r exp_median` mesos), i només `r n_exp_na_junior` de les `r n_exp_na` ofertes sense aquesta dada té un títol de perfil júnior. A més, la mediana salarial d'aquestes ofertes (`r format(salary_exp_na, big.mark = ".")` USD) no és inferior a la de la resta (`r format(salary_exp_ok, big.mark = ".")` USD), i cap oferta informada demana menys de `r exp_min` mesos. El valor mancant, per tant, no indica que l'oferta no demani experiència. Imputar per rol o globalment dona el mateix resultat, i per això les `r n_exp_na` ofertes s'imputen amb la mediana global. Es fa servir la mediana perquè és robusta davant de valors extrems i, com que la variable és discreta (12, 36, 60… mesos), dona un valor que correspon a ofertes reals.
-
-```{r experience_treatment, echo=TRUE}
+```{r apartat-3-1-experience-treatment, eval=FALSE, include=FALSE}
 df_us <- df_us %>% mutate(experience_months = coalesce(experience_months, exp_median))
 ```
 
-**2. Tecnologies (`tech_stack`).** En fer l'scraping a la Pràctica 1, `tech_stack` es va generar buscant al text sencer de l'oferta (descripció i requisits) unes 125 tecnologies d'un diccionari propi, elaborat a partir de les eines més habituals del sector. Per tant, un valor mancant indica que el text no menciona cap d'aquestes tecnologies, i no que s'hagi perdut la dada. Només seria una dada perduda si la pàgina de l'oferta no s'hagués llegit correctament. Per descartar-ho, es comproven les etiquetes de competències que el reclutador posa al web (`skills_badges`), una font independent de `tech_stack`.
-
-```{r tech_na_check, echo=TRUE}
+```{r apartat-3-1-tech-na-check, eval=FALSE, include=FALSE}
 # Etiquetes del web (skills_badges, columna original) de les ofertes sense tech_stack
 no_tech_ids    <- df_us$job_id[is.na(df_us$tech_stack)]
 badges_no_tech <- df %>% filter(job_id %in% no_tech_ids) %>% pull(skills_badges)
@@ -493,9 +392,7 @@ stopifnot(n_badges_tech == 0)  # la conclusió del text en depèn
 stopifnot(n_no_badges == 1)    # el text parla d'una sola oferta
 ```
 
-De les `r n_no_tech` ofertes sense `tech_stack`, `r n_with_badges` tenen etiquetes al web, cosa que indica que la pàgina es va llegir correctament, i en cap no hi figura cap de les tecnologies analitzades. L'oferta restant no en té, i no es pot confirmar si la pàgina es va llegir bé. Al ser un sol cas, es tracta igual que les altres. Per tant, aquestes ofertes **no demanen cap de les tecnologies analitzades**: les seves variables `tech_*` passen a valer 0, i es crea l'indicador `has_tech_stack` perquè els models puguin distingir les ofertes que no en detallen cap.
-
-```{r tech_na_treatment, echo=TRUE}
+```{r apartat-3-1-tech-na-treatment, eval=FALSE, include=FALSE}
 # Indicador d'oferta amb tecnologies i variables tech_* a 0 quan l'oferta no en demana
 df_us <- df_us %>%
   mutate(
@@ -504,22 +401,14 @@ df_us <- df_us %>%
   )
 ```
 
-**3. Modalitat de treball (`remote_policy`).** El valor "Remote: Not specified" és un valor desconegut, però el té un `r round(mean(df_us$remote_policy == "Remote: Not specified") * 100, 1)` % de les ofertes. Imputar-lo seria inventar-se gairebé la meitat de la variable, així que es manté com a categoria pròpia ("Not specified").
-
-**4. Ciutat (`location_city`).** Falta en un `r round(mean(is.na(df_us$location_city)) * 100, 1)` % de les ofertes. No es pot deduir d'una altra variable: `location_region`, l'única relacionada, tenia un `r top_na$pct_na[1]` % de mancants i es va eliminar a l'apartat 2.
-
-```{r city_na_check}
+```{r apartat-3-1-city-na-check, eval=FALSE, include=FALSE}
 # % d'ofertes sense ciutat que són totalment remotes
 pct_city_na_remote <- round(
   mean(df_us$remote_policy[is.na(df_us$location_city)] == "Fully-remote") * 100, 1
 )
 ```
 
-El `r pct_city_na_remote` % de les ofertes sense ciutat són totalment remotes, i per tant no estan vinculades a cap ciutat concreta. A la resta, la ciutat es desconeix. En tots dos casos es manté com a categoria pròpia ("Not specified").
-
-**5. Mida de l'empresa (`company_size`).** Té `r sum(is.na(df_us$company_size))` valor mancant, d'una empresa que no té cap altra oferta al dataset (no es pot copiar la mida d'una altra oferta seva). S'imputa amb la mediana un cop convertida a número (apartat 3.2).
-
-```{r missing_treatment}
+```{r apartat-3-1-missing-treatment, eval=FALSE, include=FALSE}
 df_us <- df_us %>%
   mutate(
     remote_policy = str_replace(remote_policy, "^Remote: Not specified$", "Not specified"),
@@ -527,11 +416,7 @@ df_us <- df_us %>%
   )
 ```
 
-## 3.2. Tipus de dada de cada atribut
-
-**Mida de l'empresa.** És text ("3401 employees") i s'ha de convertir a número. En algunes ofertes el text té un número de més al davant ("1 3401 employees"). Es tracta d'un error de l'scraping: quan l'oferta té diverses ubicacions, el web mostra una etiqueta amb el nombre d'ubicacions addicionals ("+1") just abans de la mida de l'empresa, i l'scraper la va enganxar a aquest camp. El valor real és, per tant, l'últim número. Per confirmar-ho, es compara amb les ofertes de la mateixa empresa que tenen el format correcte:
-
-```{r company_size, echo=TRUE}
+```{r apartat-3-2-company-size, eval=FALSE, include=FALSE}
 # Format amb el nombre d'ubicacions addicionals al davant ("1 3401 employees")
 # i últim número abans de "employees" (la mida real)
 size_formats <- df_us %>%
@@ -561,15 +446,7 @@ df_us <- df_us %>%
   )
 ```
 
-`r n_size_prefixed` ofertes, de `r n_companies_prefixed` empreses, tenen aquest format. `r n_companies_both` d'aquestes empreses apareixen també en altres ofertes amb el format correcte, i en `r n_consistent` casos la mida coincideix amb l'últim número, cosa que confirma la correcció.
-
-**Resta de variables.**
-
-- `date_posted` es llegeix com a data i hora, però només interessa el dia: es converteix a data.
-- Les variables categòriques (`searched_role`, `remote_policy`, `location_city`) es converteixen a factor, perquè els models i els contrastos les tractin com a grups.
-- Les variables de tecnologies i `has_tech_stack` es mantenen com a enters 0/1.
-
-```{r types}
+```{r apartat-3-2-types, eval=FALSE, include=FALSE}
 df_us <- df_us %>%
   mutate(
     date_posted = as.Date(date_posted),
@@ -590,11 +467,7 @@ df_us %>%
   column_spec(2, width = "12cm")
 ```
 
-## 3.3. Valors extrems
-
-Es fa servir el criteri del rang interquartílic (IQR): un valor és extrem si està més d'1,5 IQR per sota del primer quartil o per sobre del tercer.
-
-```{r outliers}
+```{r apartat-3-3-outliers, eval=FALSE, include=FALSE}
 # Límits IQR i nombre de valors extrems de les variables numèriques
 iqr_limits <- function(x) {
   q   <- quantile(x, c(0.25, 0.75), na.rm = TRUE)
@@ -633,16 +506,14 @@ exp_upper <- outlier_summary$upper[outlier_summary$variable == "experience_month
 exp_outlier_values <- sort(unique(df_us$experience_months[df_us$experience_months > exp_upper]))
 ```
 
-Tots els límits inferiors queden per sota del valor mínim de cada variable (en el cas de `company_size` és negatiu, per l'asimetria de la variable), de manera que no hi ha valors extrems inferiors.
-
-```{r outlier_companies}
+```{r apartat-3-3-outlier-companies, eval=FALSE, include=FALSE}
 outlier_companies %>%
   kable(col.names = c("Empresa", "Ofertes"),
         booktabs = TRUE,
         caption = "Empreses de les ofertes amb salaris extrems")
 ```
 
-```{r salary_boxplot, fig.height=2, fig.cap="Distribució del salari (punt mig de la forquilla)"}
+```{r apartat-3-3-salary-boxplot, eval=FALSE, include=FALSE}
 ggplot(df_us, aes(x = salary_mid)) +
   geom_boxplot() +
   scale_x_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
@@ -651,19 +522,7 @@ ggplot(df_us, aes(x = salary_mid)) +
   theme(axis.text.y = element_blank())
 ```
 
-- **Salari (`salary_mid`).** Les `r nrow(salary_outliers)` ofertes amb salaris extrems són d'empreses tecnològiques i d'IA: `r outlier_companies$company[1]` en concentra `r outlier_companies$n[1]`. Són salaris reals d'un segment concret del mercat, no errors, i formen part del que la pregunta de recerca vol explicar. **Es mantenen.** La distribució és asimètrica cap a la dreta; si a l'apartat 4 es fa servir un model que en sigui sensible (com una regressió lineal) i els residus ho indiquen, es valorarà treballar amb el logaritme del salari.
-- **Experiència (`experience_months`).** Els valors extrems són els `r paste(exp_outlier_values, collapse = ", ")` mesos (`r paste(exp_outlier_values / 12, collapse = ", ")` anys), un requisit plausible per a rols sèniors. **Es mantenen.**
-- **Mida de l'empresa (`company_size`).** Els valors extrems són grans empreses (fins a `r format(max(df_us$company_size), big.mark = ".")` empleats), que existeixen realment. **Es mantenen.**
-
-## 3.4. Altres mètodes de neteja
-
-A més de la unificació del format de les ciutats i l'eliminació de duplicats (passos previs), es redueix el nombre de categories de la ubicació i dels rols.
-
-### Àrea metropolitana
-
-Després de la unificació hi ha `r n_cities_after` ciutats, moltes amb molt poques ofertes, que no es poden comparar amb fiabilitat. Per això es crea una nova variable anomenada `metro_area`, que agrupa les ciutats per àrea metropolitana (el mercat laboral en què se situen). L'assignació de cada ciutat a la seva àrea (San Francisco Bay Area, New York, Los Angeles i Boston) es fa manualment, a partir de la seva ubicació. Es conserven les àrees amb almenys 20 ofertes, el mateix llindar que per als rols, i la resta s'agrupen a "Other".
-
-```{r metro_area}
+```{r apartat-3-4-metro-area, eval=FALSE, include=FALSE}
 # Assignació manual de les ciutats a la seva àrea metropolitana
 # les ciutats que no formen part de cap àrea es mantenen amb el seu nom
 df_us <- df_us %>%
@@ -698,13 +557,7 @@ df_us %>%
         caption = "Ofertes per àrea metropolitana")
 ```
 
-El grup "Other" inclou les ciutats amb menys de 20 ofertes: `r paste(other_cities, collapse = ", ")`.
-
-### Rols
-
-Alguns rols estan en castellà perquè es van cercar així durant l'scraping, i n'hi ha alguns amb molt poques ofertes. Es tradueixen a l'anglès, i els rols amb menys de 20 ofertes s'agrupen a "Other": amb tan poques observacions no es poden comparar amb fiabilitat.
-
-```{r roles}
+```{r apartat-3-4-roles, eval=FALSE, include=FALSE}
 df_us <- df_us %>%
   mutate(
     searched_role = fct_recode(searched_role,
@@ -728,52 +581,1451 @@ df_us %>%
         caption = "Rols després de la unificació")
 ```
 
-El grup "Other" inclou `r paste(other_roles, collapse = ", ")`, i no s'interpretarà a l'apartat 4. Cal tenir en compte, a més, que `searched_role` és el terme de cerca amb què l'scraper va trobar l'oferta, no el rol que declara la mateixa oferta: és, per tant, una aproximació al rol real.
-
-### Dataset final
-
-```{r tech_threshold_check}
+```{r apartat-3-4-tech-threshold-check, eval=FALSE, include=FALSE}
 # El llindar de 50 ofertes es va aplicar a l'apartat 2.3, abans d'eliminar duplicats:
 # es comprova que totes les variables tech_* el continuen complint
 min_tech_offers <- min(colSums(df_us[tech_cols]))
 stopifnot(min_tech_offers >= 50)
 ```
 
-Les correccions no han modificat `salary_min` ni `salary_max`, de manera que la variable objectiu `salary_mid` no s'ha de recalcular. El llindar de 50 ofertes de les variables de tecnologies es va aplicar abans d'eliminar duplicats. Després de la neteja, la tecnologia menys freqüent apareix en `r min_tech_offers` ofertes, de manera que totes continuen complint-lo. El dataset net té `r format(nrow(df_us), big.mark = ".")` ofertes i `r ncol(df_us)` variables:
-
-- **Variable objectiu:** `salary_mid`.
-- **Variables explicatives:** `searched_role`, `experience_months`, `remote_policy`, `company_size`, `metro_area`, `date_posted`, `has_tech_stack` i les `r length(tech_cols)` variables `tech_*`.
-- **Variables auxiliars**, que no s'han de fer servir com a predictores: `job_id`, `company` i `title` (identificació de l'oferta), `salary_min` i `salary_max` (a partir de les quals es calcula l'objectiu), `location_city` (substituïda per `metro_area`) i `tech_stack` (substituïda per les variables `tech_*`).
-
-```{r export, echo=TRUE}
+```{r apartat-3-4-export, eval=FALSE, include=FALSE}
 df_clean <- df_us
 write_csv(df_clean, here("data", "wttj_job_offers_final.csv"))
 ```
 
+```{r apartat-4-1-1-prep-data-model, eval=FALSE, include=FALSE}
+set.seed(42)
+
+# Càrrega de les dades i preparació dels predictors categòrics
+df_model <- read_csv(here("data", "wttj_job_offers_final.csv")) %>%
+  mutate(across(c(searched_role, remote_policy, metro_area), as.factor))
+
+# Partició i validació creuada estratificades per la variable objectiu
+split <- initial_split(df_model, prop = 0.80, strata = salary_mid)
+train <- training(split)
+test  <- testing(split)
+folds <- vfold_cv(train, v = 5, strata = salary_mid)
+
+tech_vars <- names(df_model)[
+  startsWith(names(df_model), "tech_") & names(df_model) != "tech_stack"
+]
+vars_model <- c(
+  "salary_mid", "searched_role", "experience_months", "remote_policy",
+  "company_size", "metro_area", "has_tech_stack", tech_vars
+)
+train_model <- train %>% select(all_of(vars_model))
+test_model  <- test  %>% select(all_of(vars_model))
+
+etiqueta_usd <- scales::label_number(big.mark = ".", decimal.mark = ",")
+format_usd <- function(x) format(round(x), big.mark = ".", trim = TRUE)
+```
+
+```{r apartat-4-1-1-random-forest-recipe, eval=FALSE, include=FALSE}
+rec_rf <- recipe(salary_mid ~ ., data = train_model) %>%
+  step_novel(all_nominal_predictors()) %>%
+  step_unknown(all_nominal_predictors()) %>%
+  step_zv(all_predictors())
+```
+
+```{r apartat-4-1-1-random-forest-specs, eval=FALSE, include=FALSE}
+rf_spec <- rand_forest(
+  mtry  = tune(),
+  trees = 1000,
+  min_n = tune()
+) %>%
+  set_engine("ranger", importance = "permutation") %>%
+  set_mode("regression")
+
+wf_rf <- workflow() %>%
+  add_recipe(rec_rf) %>%
+  add_model(rf_spec)
+```
+
+```{r apartat-4-1-1-random-forest-tune, eval=FALSE, include=FALSE}
+set.seed(42)
+
+rf_grid <- grid_regular(
+  mtry(range = c(5, 40)),
+  min_n(range = c(2, 20)),
+  levels = 3
+)
+
+res_rf <- tune_grid(
+  wf_rf,
+  resamples = folds,
+  grid      = rf_grid,
+  metrics   = metric_set(rmse, mae),
+  control   = control_grid(save_pred = FALSE)
+)
+```
+
+```{r apartat-4-1-1-random-forest-fit, eval=FALSE, include=FALSE}
+best_rf <- select_best(res_rf, metric = "rmse")
+best_cv_rmse <- collect_metrics(res_rf) %>%
+  filter(.metric == "rmse", .config == best_rf$.config) %>%
+  pull(mean)
+
+final_fit_rf <- fit(finalize_workflow(wf_rf, best_rf), data = train_model)
+```
+
+```{r apartat-4-1-1-random-forest-test-evaluation, eval=FALSE, include=FALSE}
+pred_test_rf <- predict(final_fit_rf, new_data = test_model) %>%
+  bind_cols(test_model %>% select(salary_mid))
+
+pred_baseline <- test_model %>%
+  mutate(.pred = median(train_model$salary_mid))
+
+resultats_test <- bind_rows(
+  metric_set(mae, rmse)(pred_baseline, truth = salary_mid, estimate = .pred) %>%
+    mutate(model = "Mediana d'entrenament"),
+  metric_set(mae, rmse)(pred_test_rf, truth = salary_mid, estimate = .pred) %>%
+    mutate(model = "Random Forest")
+) %>%
+  select(model, .metric, .estimate) %>%
+  pivot_wider(names_from = .metric, values_from = .estimate)
+
+resultats_test %>%
+  kable(col.names = c("Model", "MAE (USD/any)", "RMSE (USD/any)"),
+        digits = 0, format.args = list(big.mark = ".", decimal.mark = ","),
+        booktabs = TRUE, caption = "Comparació sobre el conjunt de test")
+```
+
+```{r apartat-4-1-1-random-forest-predictions, eval=FALSE, include=FALSE}
+ggplot(pred_test_rf, aes(x = salary_mid, y = .pred)) +
+  geom_point(alpha = 0.4) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red") +
+  coord_equal() +
+  scale_x_continuous(labels = etiqueta_usd) +
+  scale_y_continuous(labels = etiqueta_usd) +
+  labs(x = "Salari observat (USD/any)", y = "Salari predit (USD/any)") +
+  theme_minimal()
+```
+
+```{r apartat-4-1-1-random-forest-importance, eval=FALSE, include=FALSE}
+imp_rf <- ranger::importance(extract_fit_engine(final_fit_rf)) %>%
+  enframe(name = "variable", value = "importance") %>%
+  arrange(desc(importance))
+
+dades_amb_tech <- train_model %>% filter(has_tech_stack == 1)
+comparacions_rf <- map_dfr(head(imp_rf$variable, 10), function(variable) {
+  if (variable %in% tech_vars) {
+    dades <- dades_amb_tech
+    if (nrow(dades) == 0) stop("No hi ha ofertes d'entrenament amb tecnologies detectades.")
+    valors <- c(0, 1)
+    comparacio <- "0 a 1"
+  } else if (variable %in% c("experience_months", "company_size")) {
+    dades <- train_model
+    valors <- as.numeric(quantile(dades[[variable]], c(0.25, 0.75), type = 1))
+    comparacio <- paste0("P25 (", valors[1], ") a P75 (", valors[2], ")")
+  } else {
+    return(tibble(variable = variable, comparacio = "—", diferencia = NA_real_))
+  }
+
+  primer <- dades
+  segon <- dades
+  primer[[variable]] <- valors[1]
+  segon[[variable]] <- valors[2]
+  diferencia <- mean(predict(final_fit_rf, new_data = segon)$.pred -
+                     predict(final_fit_rf, new_data = primer)$.pred)
+  tibble(variable = variable, comparacio = comparacio, diferencia = diferencia)
+})
+```
+
+```{r apartat-4-1-1-random-forest-importance-plot, eval=FALSE, include=FALSE}
+imp_rf %>%
+  slice_max(importance, n = 10, with_ties = FALSE) %>%
+  ggplot(aes(x = importance, y = reorder(variable, importance))) +
+  geom_col(fill = "steelblue") +
+  geom_vline(xintercept = 0, color = "grey40") +
+  scale_x_continuous(labels = scales::label_number(scale = 1e-6,
+                                                    big.mark = ".", decimal.mark = ",")) +
+  labs(x = "Augment de l'error quadràtic mitjà (milions d'USD²)", y = NULL) +
+  theme_minimal() +
+  theme(axis.text.y = element_text(size = 7))
+```
+
+```{r apartat-4-1-1-random-forest-direction-plot, eval=FALSE, include=FALSE}
+comparacions_rf %>%
+  filter(!is.na(diferencia)) %>%
+  mutate(etiqueta = paste0(variable, " (", comparacio, ")")) %>%
+  ggplot(aes(x = diferencia, y = reorder(etiqueta, diferencia), fill = diferencia >= 0)) +
+  geom_col(show.legend = FALSE) +
+  geom_vline(xintercept = 0, color = "grey40") +
+  scale_fill_manual(values = c("TRUE" = "steelblue", "FALSE" = "indianred")) +
+  scale_x_continuous(labels = etiqueta_usd) +
+  labs(x = "Diferència predita: segon escenari − primer (USD/any)", y = NULL) +
+  theme_minimal()
+```
+
+```{r apartat-4-1-2-kmeans-preparacio, eval=FALSE, include=FALSE}
+df_km <- df_model %>%
+  select(salary_mid, searched_role, experience_months, remote_policy, company_size,
+         metro_area, has_tech_stack, starts_with("tech_"), -tech_stack)
+
+df_encoded_km <- recipe(~ ., data = df_km %>% select(-salary_mid)) %>%
+  step_dummy(all_nominal_predictors(), one_hot = TRUE) %>%
+  prep() %>%
+  bake(new_data = NULL)
+```
+
+```{r apartat-4-1-2-kmeans-escalat, eval=FALSE, include=FALSE}
+df_scaled_km <- df_encoded_km %>%
+  mutate(company_size = log1p(company_size)) %>%
+  mutate(across(c(experience_months, company_size), ~ as.numeric(scale(.x))))
+
+stopifnot(all(is.finite(as.matrix(df_scaled_km))))
+
+blocks_km <- list(
+  "Experiència" = "experience_months",
+  "Mida de l'empresa" = "company_size",
+  "Rol" = names(df_scaled_km)[startsWith(names(df_scaled_km), "searched_role_")],
+  "Modalitat" = names(df_scaled_km)[startsWith(names(df_scaled_km), "remote_policy_")],
+  "Àrea metropolitana" = names(df_scaled_km)[startsWith(names(df_scaled_km), "metro_area_")],
+  "Tecnologies" = c("has_tech_stack",
+                    names(df_scaled_km)[startsWith(names(df_scaled_km), "tech_")])
+)
+
+stopifnot(all(lengths(blocks_km) > 0),
+          setequal(unlist(blocks_km, use.names = FALSE), names(df_scaled_km)),
+          !anyDuplicated(unlist(blocks_km, use.names = FALSE)))
+
+# La variància de cada bloc mesura la seva contribució a la distància quadràtica.
+weights_km <- map_dbl(blocks_km, ~ sum(map_dbl(df_scaled_km[.x], var))) %>%
+  enframe(name = "bloc", value = "variancia") %>%
+  mutate(percentatge = 100 * variancia / sum(variancia))
+```
+
+```{r apartat-4-1-2-kmeans-pes-blocs, eval=FALSE, include=FALSE}
+weights_km %>%
+  select(bloc, percentatge) %>%
+  kable(col.names = c("Bloc", "Contribució (%)"), digits = 1,
+        booktabs = TRUE, caption = "Pes dels blocs després d'escalar les variables numèriques")
+```
+
+```{r apartat-4-1-2-kmeans-grid, eval=FALSE, include=FALSE}
+# Es reutilitza la matriu de distàncies per comparar les siluetes de les particions.
+grid_km <- expand_grid(
+  k = 2:6,
+  nstart = 25,
+  algorithm = "Hartigan-Wong"
+)
+dist_km <- dist(df_scaled_km)
+
+resultats_grid_km <- pmap_dfr(grid_km, function(k, nstart, algorithm) {
+  set.seed(42)
+  fit <- withCallingHandlers(
+    kmeans(df_scaled_km, centers = k, nstart = nstart, iter.max = 100,
+           algorithm = algorithm),
+    warning = function(w) stop("Avís en k-means: ", conditionMessage(w), call. = FALSE)
+  )
+
+  if ((!is.null(fit$ifault) && fit$ifault != 0) || any(fit$size == 0)) {
+    stop(paste("K-means no ha convergit correctament:",
+               "k =", k, ", nstart =", nstart, ", algorithm =", algorithm))
+  }
+
+  tibble(
+    k = k,
+    nstart = nstart,
+    algorithm = algorithm,
+    distancia_interna = fit$tot.withinss,
+    silueta = mean(cluster::silhouette(fit$cluster, dist_km)[, "sil_width"]),
+    grup_mes_petit = min(fit$size),
+    model = list(fit)
+  )
+})
+
+resultats_grid_km %>%
+  filter(nstart == 25, algorithm == "Hartigan-Wong") %>%
+  select(k, distancia_interna, silueta, grup_mes_petit) %>%
+  kable(col.names = c("k", "Distància interna", "Silueta mitjana", "Grup més petit"),
+        digits = c(0, 0, 3, 0),
+        format.args = list(big.mark = ".", decimal.mark = ","),
+        booktabs = TRUE, caption = "Comparació del nombre de grups")
+```
+
+```{r apartat-4-1-2-kmeans-propostes, eval=FALSE, include=FALSE}
+models_km <- resultats_grid_km %>%
+  filter(k %in% c(4, 5), nstart == 25, algorithm == "Hartigan-Wong")
+fit_k4 <- models_km$model[[match(4, models_km$k)]]
+fit_k5 <- models_km$model[[match(5, models_km$k)]]
+
+models_dir <- here("models")
+if (!dir.exists(models_dir) && !dir.create(models_dir)) {
+  stop("No s'ha pogut crear el directori dels models.")
+}
+saveRDS(fit_k4, file.path(models_dir, "kmeans_k4.rds"))
+saveRDS(fit_k5, file.path(models_dir, "kmeans_k5.rds"))
+
+profiles_km <- df_km %>% mutate(grup = fit_k4$cluster)
+
+group_names_km <- c(
+  "1" = "Empreses més petites",
+  "2" = "Menys experiència",
+  "3" = "Grans empreses i SF",
+  "4" = "Ofertes remotes"
+)
+group_labels_km <- setNames(paste(names(group_names_km), group_names_km, sep = " · "),
+                            names(group_names_km))
+
+resum_profiles_km <- profiles_km %>%
+  group_by(grup) %>%
+  summarise(
+    ofertes = n(),
+    experiencia_mediana = median(experience_months),
+    empresa_mediana = median(company_size),
+    salari_mitja = mean(salary_mid),
+    salari_mediana = median(salary_mid),
+    .groups = "drop"
+  )
+
+resum_profiles_km %>%
+  kable(col.names = c("Grup", "Ofertes", "Experiència mediana (mesos)",
+                      "Empresa mediana (treballadors)", "Salari mitjà (USD/any)",
+                      "Salari medià (USD/any)"),
+        digits = 0, format.args = list(big.mark = ".", decimal.mark = ","),
+        booktabs = TRUE, caption = "Característiques dels quatre grups")
+```
+
+```{r apartat-4-1-2-kmeans-categories, eval=FALSE, include=FALSE}
+categories_km <- profiles_km %>%
+  group_by(grup) %>%
+  summarise(
+    remot = 100 * mean(remote_policy == "Fully-remote"),
+    modalitat_no_especificada = 100 * mean(remote_policy == "Not specified"),
+    san_francisco = 100 * mean(metro_area == "San Francisco Bay Area"),
+    ubicacio_no_especificada = 100 * mean(metro_area == "Not specified"),
+    .groups = "drop"
+  )
+```
+
+```{r apartat-4-1-2-kmeans-tecnologies, eval=FALSE, include=FALSE}
+tech_profiles_km <- profiles_km %>%
+  group_by(grup) %>%
+  summarise(across(c(tech_aws, tech_sql, tech_cpp, tech_pytorch),
+                   ~ 100 * mean(.x)), .groups = "drop") %>%
+  rename_with(~ str_remove(.x, "^tech_"), starts_with("tech_"))
+```
+
+```{r apartat-4-1-2-kmeans-interpretacio, eval=FALSE, include=FALSE}
+descripcio_km <- resum_profiles_km %>%
+  inner_join(categories_km, by = "grup") %>%
+  inner_join(tech_profiles_km, by = "grup")
+g3 <- descripcio_km %>% filter(grup == 3)
+```
+
+```{r apartat-4-1-2-kmeans-perfils-plot, eval=FALSE, include=FALSE}
+plot_km <- descripcio_km %>%
+  select(grup, san_francisco, ubicacio_no_especificada, remot,
+         modalitat_no_especificada, aws, sql, cpp, pytorch) %>%
+  pivot_longer(-grup, names_to = "caracteristica", values_to = "percentatge") %>%
+  mutate(caracteristica = factor(
+    caracteristica,
+    levels = c("san_francisco", "ubicacio_no_especificada", "remot",
+               "modalitat_no_especificada", "aws", "sql", "cpp", "pytorch"),
+    labels = c("San\nFrancisco", "Ubicació no\nespecificada", "Treball\nremot",
+               "Modalitat no\nespecificada", "AWS", "SQL", "C++", "PyTorch")
+  ))
+
+ggplot(plot_km, aes(x = caracteristica, y = factor(grup, levels = 4:1),
+                    fill = percentatge)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = paste0(format(round(percentatge, 1), nsmall = 1,
+                                      decimal.mark = ",", trim = TRUE), " %"),
+                color = percentatge >= 55), size = 3) +
+  scale_fill_gradient(low = "#F7FBFF", high = "#08519C", limits = c(0, 100),
+                      guide = "none") +
+  scale_color_manual(values = c("TRUE" = "white", "FALSE" = "black"), guide = "none") +
+  scale_y_discrete(labels = group_labels_km) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.text.x = element_text(size = 8))
+```
+
+```{r executa-apartat-0-configuracio, ref.label='apartat-0-configuracio', include=FALSE}
+```
+
+**Enllaç al repositori Git:** <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>
+
+# 1. Descripció del dataset
+
+El dataset recull ofertes de feina reals de perfils de dades (Data Scientist, Data Engineer, ML Engineer…) publicades a Welcome to the Jungle i obtingudes per web scraping a la Pràctica 1. Per a cada oferta inclou informació diversa, com ara el rol, l'experiència requerida, el salari (forquilla, moneda i període), el tipus de contracte, la modalitat de treball, la ubicació, la data de publicació i les tecnologies demanades, així com el nom i la mida de l'empresa.
+
+El mercat laboral de dades canvia de pressa: les tecnologies demanades evolucionen cada any i les forquilles salarials són molt àmplies. Saber quins factors expliquen el salari és útil per a professionals, estudiants i empreses: per decidir quines tecnologies aprendre, per tenir dades per negociar el salari amb seguretat i per situar les ofertes d'una empresa respecte del mercat.
+
+```{r executa-apartat-1-load, ref.label='apartat-1-load', echo=FALSE}
+```
+
+El dataset té **`r format(n_recs, big.mark = ".")` registres** i **`r n_vars` variables**. Cada fila té un `job_id` únic, tot i que a l'apartat 3 es detecten ofertes repetides amb identificadors diferents. Les ofertes, de `r n_companies` empreses, es van extreure entre el `r start_date` i el `r end_date`.
+
+Les variables es poden agrupar en:
+
+- **Salari:** `salary_min`, `salary_max`, `salary_currency`, `salary_unit`.
+- **Característiques de l'oferta:** `searched_role`, `title`, `experience_months`, `remote_policy`, `employment_type`, `contract_type`, `date_posted`.
+- **Empresa i ubicació:** `company`, `company_size`, `company_website`, `location_city`, `location_region`, `location_country`.
+- **Competències:** `tech_stack`, `skills_badges`, `skills_all`.
+- **Identificadors de l'scraping:** `job_id`, `job_url`, `scraped_at`.
+
+```{r executa-apartat-1-nulls, ref.label='apartat-1-nulls', echo=FALSE}
+```
+
+```{r executa-apartat-1-categorical-values, ref.label='apartat-1-categorical-values', echo=FALSE}
+```
+
+```{r executa-apartat-1-countries, ref.label='apartat-1-countries', echo=FALSE}
+```
+
+Les taules anteriors mostren tres aspectes que orienten l'anàlisi:
+
+- **El mercat dels Estats Units conté la major part de les ofertes:** concentra el `r us_stats$pct` % de les ofertes.
+- **Els salaris no són comparables entre països:** la mediana anual als Estats Units és de `r format(us_stats$median_salary, big.mark = ".")` USD, mentre que a França, el segon país amb més ofertes, és de `r format(fr_stats$median_salary, big.mark = ".")` EUR.
+- **Les variables clau estan ben informades:** totes les ofertes tenen alguna dada de salari i només a un `r pct_salary_na` % li falta un dels extrems de la forquilla; les tecnologies falten en un `r pct_tech_na` %. Totes dues variables tenen pocs valors mancants i, per tant, són vàlides per a l'anàlisi.
+
+A partir d'aquestes observacions, centrem l'anàlisi en el mercat dels Estats Units i plantegem la pregunta següent:
+
+**Pregunta de recerca:** *Quins factors s'associen al salari de les ofertes de feina del sector de les dades als Estats Units i, en concret, quines tecnologies corresponen a salaris més alts?*
+
+# 2. Integració i selecció de les dades d'interès a analitzar
+
+S'ha decidit **no integrar dades externes**, ja que el dataset original permet respondre la pregunta de recerca. Es fa una **selecció de les files i columnes** rellevants per a la pregunta i per a la neteja posterior, i es creen noves variables: la variable objectiu i una variable binària per a cada tecnologia.
+
+## 2.1. Selecció de files
+
+1. **S'utilitzen únicament ofertes dels Estats Units**, pels motius exposats a l'apartat 1 (pes dins del dataset i salaris no comparables amb els d'altres països).
+2. **S'exclouen les ofertes de pràctiques**, ja que la pregunta tracta d'ofertes de feina: el salari d'unes pràctiques no és comparable i alteraria els resultats.
+3. **S'exclouen les ofertes amb el salari en una moneda que no és USD.** En una oferta dels Estats Units no es pot saber si la moneda és correcta (i caldria convertir-la) o si és un error d'etiqueta.
+
+```{r executa-apartat-2-1-row-selection, ref.label='apartat-2-1-row-selection', echo=FALSE}
+```
+
+Dels `r format(n_recs, big.mark = ".")` registres, `r format(n_us, big.mark = ".")` són dels Estats Units. D'aquests, se n'exclouen `r n_us_intern` de pràctiques i `r n_non_usd` amb el salari en una moneda que no és USD, i en queden `r format(nrow(df_us), big.mark = ".")`.
+
+## 2.2. Selecció de columnes
+
+```{r executa-apartat-2-2-column-checks, ref.label='apartat-2-2-column-checks', echo=FALSE}
+```
+
+- **S'eliminen:**
+    - `location_region`, l'única variable amb una proporció de valors mancants que n'impedeix l'ús (`r top_na$pct_na[1]` %). La següent amb més mancants, `location_city`, en té un `r top_na$pct_na[2]` %, que encara es pot tractar a la neteja. Com que la diferència és tan gran, no cal fixar un llindar exacte.
+    - Les columnes que només tenen un valor després del filtre (`location_country`, `salary_currency`, `salary_unit`, `contract_type` i `employment_type`). En particular, `salary_unit` confirma que tots els salaris són anuals.
+    - `skills_all`, que l'scraper de la Pràctica 1 va construir com la unió de `tech_stack` i `skills_badges` i que, per tant, no aporta informació que no tinguin totes dues; i `skills_badges`, amb soroll de l'scraping (el `r pct_badges_prefix` % comença amb el text del web "Skills we're looking for" i un `r pct_badges_glued` % té paraules enganxades). Aquesta última només es fa servir a l'apartat 3.1, com a comprovació.
+    - `job_url`, identificador de cada oferta, i `company_website` i `scraped_at`, que descriuen l'empresa o l'extracció però no l'oferta.
+- **Es mantenen** com a variables explicatives `searched_role`, `experience_months`, `remote_policy`, `company_size`, `location_city` i `tech_stack`, i `date_posted`, per si cal tenir en compte el moment de publicació a l'anàlisi. També es mantenen `job_id`, `company` i `title`, necessàries per comprovar si hi ha ofertes duplicades (apartat 3), i `salary_min` i `salary_max`, a partir de les quals es construeix la variable objectiu.
+
+```{r executa-apartat-2-2-column-selection, ref.label='apartat-2-2-column-selection', echo=FALSE}
+```
+
+## 2.3. Creació de variables
+
+### Variable objectiu
+
+El salari es publica com una forquilla, a través de dues variables (`salary_min` i `salary_max`), i els models necessiten un sol valor. Es fa servir el **punt mig**, amb una nova variable anomenada `salary_mid`. El mínim és el que l'empresa ofereix d'entrada i el màxim, el límit de negociació, així que el punt mig aprofita tota la informació publicada.
+
+```{r executa-apartat-2-3-target, ref.label='apartat-2-3-target', echo=FALSE}
+```
+
+Totes les ofertes dels Estats Units informen dels dos extrems de la forquilla, i en cap el mínim supera el màxim. `r n_single_value` publiquen un salari únic (`salary_min` i `salary_max` tenen el mateix valor), en què el punt mig coincideix amb aquest valor. Fer servir només un extrem esbiaixaria l'objectiu, perquè les forquilles són amples: en la meitat de les ofertes, el màxim supera el mínim en més d'un `r round((range_ratio - 1) * 100)` %, i en `r n_wide` el supera més del triple.
+
+### Variables de tecnologies
+
+La segona part de la pregunta de recerca demana quines tecnologies corresponen a salaris més alts. Al dataset original, però, totes les tecnologies d'una oferta es troben en una sola columna de text (`tech_stack`, p. ex. "Python; SQL; AWS"), un format que no permet analitzar l'efecte de cada tecnologia per separat. Per això es crea una variable binària per tecnologia, amb valor 1 si l'oferta la demana i 0 si no. Només es creen per a les tecnologies que apareixen en almenys 50 ofertes (un `r round(50 / nrow(df_us) * 100, 1)` % del total). És un criteri propi: amb menys ofertes, el grup que demana la tecnologia seria massa petit per comparar-lo amb fiabilitat amb la resta.
+
+```{r executa-apartat-2-3-tech-frequency, ref.label='apartat-2-3-tech-frequency', echo=FALSE}
+```
+
+Hi ha `r nrow(freq_tech)` tecnologies diferents, de les quals `r sum(freq_tech$n >= 50)` apareixen en almenys 50 ofertes.
+
+```{r executa-apartat-2-3-tech-dummies, ref.label='apartat-2-3-tech-dummies', echo=FALSE}
+```
+
+```{r executa-apartat-2-3-tech-top, ref.label='apartat-2-3-tech-top', echo=FALSE}
+```
+
+## 2.4. Resum del dataset seleccionat
+
+El dataset seleccionat té `r format(nrow(df_us), big.mark = ".")` ofertes i `r ncol(df_us)` variables, `r length(top_tech)` de les quals són les variables binàries de tecnologies.
+
+```{r executa-apartat-2-4-summary, ref.label='apartat-2-4-summary', echo=FALSE}
+```
+
+# 3. Neteja de les dades
+
+La neteja es fa sobre el dataset seleccionat a l'apartat 2 (`df_us`). Cada decisió es pren a partir d'una comprovació prèvia de les dades.
+
+## Passos previs
+
+Abans de tractar els valors mancants i els valors extrems, s'unifica el format de les ciutats i s'eliminen les ofertes duplicades. D'aquesta manera, les imputacions i la detecció de valors extrems es calculen sobre ofertes úniques.
+
+### Format de les ciutats
+
+La ciutat forma part del criteri per detectar duplicats, i per això primer es revisa si una mateixa ciutat apareix escrita de maneres diferents. Els valors s'ordenen alfabèticament perquè les variants d'un mateix nom quedin juntes:
+
+```{r executa-apartat-3-previs-cities-check, ref.label='apartat-3-previs-cities-check', echo=FALSE}
+```
+
+Hi ha tres tipus de variants: ciutats amb l'estat al final ("Mountain View, CA"), "New-York" en lloc de "New York", i els districtes de Manhattan i Brooklyn, que formen part de Nova York. Les ciutats properes però diferents (com Jersey City, a Nova Jersey, o Somerville, a l'àrea de Boston) es mantenen separades. Cal tenir en compte, a més, que les ofertes amb diverses ubicacions només conserven la primera, perquè l'scraper no recollia les addicionals.
+
+```{r executa-apartat-3-previs-cities, ref.label='apartat-3-previs-cities', echo=FALSE}
+```
+
+El nombre de ciutats diferents passa de `r n_cities_before` a `r n_cities_after`.
+
+### Ofertes duplicades
+
+Una mateixa oferta pot aparèixer més d'una vegada amb `job_id` diferents: l'scraping la va trobar en dues cerques de rol diferents o l'empresa la va tornar a publicar.
+
+```{r executa-apartat-3-previs-duplicates-check, ref.label='apartat-3-previs-duplicates-check', echo=FALSE}
+```
+
+Entre les ofertes que comparteixen títol i empresa, en `r n_diff_city` grups només canvia la ciutat, en `r n_diff_salary` només el salari i en `r n_diff_both` tots dos.
+
+Les ofertes amb el mateix títol i empresa però amb una ciutat o una forquilla diferents no es consideren duplicades: corresponen a la mateixa posició publicada en diverses oficines (on el salari sovint depèn de la ciutat) o a republicacions amb la forquilla actualitzada. Es considera duplicada, per tant, l'oferta que coincideix en títol, empresa, forquilla salarial i ciutat.
+
+```{r executa-apartat-3-previs-duplicates, ref.label='apartat-3-previs-duplicates', echo=FALSE}
+```
+
+S'eliminen `r n_dup_offers` ofertes duplicades, i en queden `r format(nrow(df_us), big.mark = ".")`.
+
+## 3.1. Zeros, elements buits i valors que indiquen pèrdua de dades
+
+```{r executa-apartat-3-1-missing-check, ref.label='apartat-3-1-missing-check', echo=FALSE}
+```
+
+No hi ha textos buits ni zeros: cap oferta té el salari o l'experiència a 0. Sí que hi ha valors mancants (NA) en quatre variables, i `remote_policy` té un valor desconegut camuflat ("Remote: Not specified"). Cada cas es tracta de manera diferent.
+
+**1. Experiència requerida (`experience_months`).** Es pot imputar, perquè falta en pocs casos.
+
+```{r executa-apartat-3-1-experience-na, ref.label='apartat-3-1-experience-na', echo=FALSE}
+```
+
+Els `r n_exp_na` valors mancants es reparteixen entre `r n_roles_na` rols, que tenen tots la mateixa mediana d'experiència, igual a la global (`r exp_median` mesos), i només `r n_exp_na_junior` de les `r n_exp_na` ofertes sense aquesta dada té un títol de perfil júnior. A més, la mediana salarial d'aquestes ofertes (`r format(salary_exp_na, big.mark = ".")` USD) no és inferior a la de la resta (`r format(salary_exp_ok, big.mark = ".")` USD), i cap oferta informada demana menys de `r exp_min` mesos. El valor mancant, per tant, no indica que l'oferta no demani experiència. Imputar per rol o globalment dona el mateix resultat, i per això les `r n_exp_na` ofertes s'imputen amb la mediana global. Es fa servir la mediana perquè és robusta davant de valors extrems i, com que la variable és discreta (12, 36, 60… mesos), dona un valor que correspon a ofertes reals.
+
+```{r executa-apartat-3-1-experience-treatment, ref.label='apartat-3-1-experience-treatment', echo=FALSE}
+```
+
+**2. Tecnologies (`tech_stack`).** En fer l'scraping a la Pràctica 1, `tech_stack` es va generar buscant al text sencer de l'oferta (descripció i requisits) unes 125 tecnologies d'un diccionari propi, elaborat a partir de les eines més habituals del sector. Per tant, un valor mancant indica que el text no menciona cap d'aquestes tecnologies, i no que s'hagi perdut la dada. Només seria una dada perduda si la pàgina de l'oferta no s'hagués llegit correctament. Per descartar-ho, es comproven les etiquetes de competències que el reclutador posa al web (`skills_badges`), una font independent de `tech_stack`.
+
+```{r executa-apartat-3-1-tech-na-check, ref.label='apartat-3-1-tech-na-check', echo=FALSE}
+```
+
+De les `r n_no_tech` ofertes sense `tech_stack`, `r n_with_badges` tenen etiquetes al web, cosa que indica que la pàgina es va llegir correctament, i en cap no hi figura cap de les tecnologies analitzades. L'oferta restant no en té, i no es pot confirmar si la pàgina es va llegir bé. Al ser un sol cas, es tracta igual que les altres. Per tant, aquestes ofertes **no demanen cap de les tecnologies analitzades**: les seves variables `tech_*` passen a valer 0, i es crea l'indicador `has_tech_stack` perquè els models puguin distingir les ofertes que no en detallen cap.
+
+```{r executa-apartat-3-1-tech-na-treatment, ref.label='apartat-3-1-tech-na-treatment', echo=FALSE}
+```
+
+**3. Modalitat de treball (`remote_policy`).** El valor "Remote: Not specified" és un valor desconegut, però el té un `r round(mean(df_us$remote_policy == "Remote: Not specified") * 100, 1)` % de les ofertes. Imputar-lo seria inventar-se gairebé la meitat de la variable, així que es manté com a categoria pròpia ("Not specified").
+
+**4. Ciutat (`location_city`).** Falta en un `r round(mean(is.na(df_us$location_city)) * 100, 1)` % de les ofertes. No es pot deduir d'una altra variable: `location_region`, l'única relacionada, tenia un `r top_na$pct_na[1]` % de mancants i es va eliminar a l'apartat 2.
+
+```{r executa-apartat-3-1-city-na-check, ref.label='apartat-3-1-city-na-check', echo=FALSE}
+```
+
+El `r pct_city_na_remote` % de les ofertes sense ciutat són totalment remotes, i per tant no estan vinculades a cap ciutat concreta. A la resta, la ciutat es desconeix. En tots dos casos es manté com a categoria pròpia ("Not specified").
+
+**5. Mida de l'empresa (`company_size`).** Té `r sum(is.na(df_us$company_size))` valor mancant, d'una empresa que no té cap altra oferta al dataset (no es pot copiar la mida d'una altra oferta seva). S'imputa amb la mediana un cop convertida a número (apartat 3.2).
+
+```{r executa-apartat-3-1-missing-treatment, ref.label='apartat-3-1-missing-treatment', echo=FALSE}
+```
+
+## 3.2. Tipus de dada de cada atribut
+
+**Mida de l'empresa.** És text ("3401 employees") i s'ha de convertir a número. En algunes ofertes el text té un número de més al davant ("1 3401 employees"). Es tracta d'un error de l'scraping: quan l'oferta té diverses ubicacions, el web mostra una etiqueta amb el nombre d'ubicacions addicionals ("+1") just abans de la mida de l'empresa, i l'scraper la va enganxar a aquest camp. El valor real és, per tant, l'últim número. Per confirmar-ho, es compara amb les ofertes de la mateixa empresa que tenen el format correcte:
+
+```{r executa-apartat-3-2-company-size, ref.label='apartat-3-2-company-size', echo=FALSE}
+```
+
+`r n_size_prefixed` ofertes, de `r n_companies_prefixed` empreses, tenen aquest format. `r n_companies_both` d'aquestes empreses apareixen també en altres ofertes amb el format correcte, i en `r n_consistent` casos la mida coincideix amb l'últim número, cosa que confirma la correcció.
+
+**Resta de variables.**
+
+- `date_posted` es llegeix com a data i hora, però només interessa el dia: es converteix a data.
+- Les variables categòriques (`searched_role`, `remote_policy`, `location_city`) es converteixen a factor, perquè els models i els contrastos les tractin com a grups.
+- Les variables de tecnologies i `has_tech_stack` es mantenen com a enters 0/1.
+
+```{r executa-apartat-3-2-types, ref.label='apartat-3-2-types', echo=FALSE}
+```
+
+## 3.3. Valors extrems
+
+Es fa servir el criteri del rang interquartílic (IQR): un valor és extrem si està més d'1,5 IQR per sota del primer quartil o per sobre del tercer.
+
+```{r executa-apartat-3-3-outliers, ref.label='apartat-3-3-outliers', echo=FALSE}
+```
+
+Tots els límits inferiors queden per sota del valor mínim de cada variable (en el cas de `company_size` és negatiu, per l'asimetria de la variable), de manera que no hi ha valors extrems inferiors.
+
+```{r executa-apartat-3-3-outlier-companies, ref.label='apartat-3-3-outlier-companies', echo=FALSE}
+```
+
+```{r executa-apartat-3-3-salary-boxplot, ref.label='apartat-3-3-salary-boxplot', echo=FALSE, fig.height=2, fig.cap="Distribució del salari (punt mig de la forquilla)"}
+```
+
+- **Salari (`salary_mid`).** Les `r nrow(salary_outliers)` ofertes amb salaris extrems són d'empreses tecnològiques i d'IA: `r outlier_companies$company[1]` en concentra `r outlier_companies$n[1]`. Són salaris reals d'un segment concret del mercat, no errors, i formen part del que la pregunta de recerca vol explicar. **Es mantenen.** La distribució és asimètrica cap a la dreta; si a l'apartat 4 es fa servir un model que en sigui sensible (com una regressió lineal) i els residus ho indiquen, es valorarà treballar amb el logaritme del salari.
+- **Experiència (`experience_months`).** Els valors extrems són els `r paste(exp_outlier_values, collapse = ", ")` mesos (`r paste(exp_outlier_values / 12, collapse = ", ")` anys), un requisit plausible per a rols sèniors. **Es mantenen.**
+- **Mida de l'empresa (`company_size`).** Els valors extrems són grans empreses (fins a `r format(max(df_us$company_size), big.mark = ".")` empleats), que existeixen realment. **Es mantenen.**
+
+## 3.4. Altres mètodes de neteja
+
+A més de la unificació del format de les ciutats i l'eliminació de duplicats (passos previs), es redueix el nombre de categories de la ubicació i dels rols.
+
+### Àrea metropolitana
+
+Després de la unificació hi ha `r n_cities_after` ciutats, moltes amb molt poques ofertes, que no es poden comparar amb fiabilitat. Per això es crea una nova variable anomenada `metro_area`, que agrupa les ciutats per àrea metropolitana (el mercat laboral en què se situen). L'assignació de cada ciutat a la seva àrea (San Francisco Bay Area, New York, Los Angeles i Boston) es fa manualment, a partir de la seva ubicació. Es conserven les àrees amb almenys 20 ofertes, el mateix llindar que per als rols, i la resta s'agrupen a "Other".
+
+```{r executa-apartat-3-4-metro-area, ref.label='apartat-3-4-metro-area', echo=FALSE}
+```
+
+El grup "Other" inclou les ciutats amb menys de 20 ofertes: `r paste(other_cities, collapse = ", ")`.
+
+### Rols
+
+Alguns rols estan en castellà perquè es van cercar així durant l'scraping, i n'hi ha alguns amb molt poques ofertes. Es tradueixen a l'anglès, i els rols amb menys de 20 ofertes s'agrupen a "Other": amb tan poques observacions no es poden comparar amb fiabilitat.
+
+```{r executa-apartat-3-4-roles, ref.label='apartat-3-4-roles', echo=FALSE}
+```
+
+El grup "Other" inclou `r paste(other_roles, collapse = ", ")`, i no s'interpretarà a l'apartat 4. Cal tenir en compte, a més, que `searched_role` és el terme de cerca amb què l'scraper va trobar l'oferta, no el rol que declara la mateixa oferta: és, per tant, una aproximació al rol real.
+
+### Dataset final
+
+```{r executa-apartat-3-4-tech-threshold-check, ref.label='apartat-3-4-tech-threshold-check', echo=FALSE}
+```
+
+Les correccions no han modificat `salary_min` ni `salary_max`, de manera que la variable objectiu `salary_mid` no s'ha de recalcular. El llindar de 50 ofertes de les variables de tecnologies es va aplicar abans d'eliminar duplicats. Després de la neteja, la tecnologia menys freqüent apareix en `r min_tech_offers` ofertes, de manera que totes continuen complint-lo. El dataset net té `r format(nrow(df_us), big.mark = ".")` ofertes i `r ncol(df_us)` variables:
+
+- **Variable objectiu:** `salary_mid`.
+- **Variables explicatives:** `searched_role`, `experience_months`, `remote_policy`, `company_size`, `metro_area`, `has_tech_stack` i les `r length(tech_cols)` variables `tech_*`.
+- **Variable temporal:** `date_posted`, que es conserva però no s'utilitza com a predictora en el model actual.
+- **Variables auxiliars**, que no s'han de fer servir com a predictores: `job_id`, `company` i `title` (identificació de l'oferta), `salary_min` i `salary_max` (a partir de les quals es calcula l'objectiu), `location_city` (substituïda per `metro_area`) i `tech_stack` (substituïda per les variables `tech_*`).
+
+```{r executa-apartat-3-4-export, ref.label='apartat-3-4-export', echo=FALSE}
+```
+
 # 4. Anàlisi de les dades
+
 
 ## 4.1. Model supervisat i no supervisat
 
-## 4.2. Contrast d'hipòtesi
+### 4.1.1. Model supervisat
+
+```{r executa-apartat-4-1-1-prep-data-model, ref.label='apartat-4-1-1-prep-data-model', echo=FALSE}
+```
+
+Es proposa un **Random Forest de regressió** per predir el punt mig de la forquilla salarial anual. Les dades es divideixen en un 80 % per a entrenament i un 20 % per a test, amb estratificació segons `salary_mid`. Sobre entrenament es fan cinc particions de validació creuada, també estratificades. La data de publicació es conserva al dataset, però no s'utilitza com a predictora.
+
+El model combina 1.000 arbres i es proven diverses combinacions del nombre de variables candidates a cada divisió (`mtry`) i de la mida mínima d'un node (`min_n`). Se selecciona la combinació amb el menor error quadràtic mitjà arrel (RMSE) mitjà en validació creuada. Després s'entrena amb tot el conjunt d'entrenament i s'avalua sobre test.
+
+```{r executa-apartat-4-1-1-random-forest-recipe, ref.label='apartat-4-1-1-random-forest-recipe', echo=FALSE}
+```
+
+
+```{r executa-apartat-4-1-1-random-forest-specs, ref.label='apartat-4-1-1-random-forest-specs', echo=FALSE}
+```
+
+
+```{r executa-apartat-4-1-1-random-forest-tune, ref.label='apartat-4-1-1-random-forest-tune', echo=FALSE}
+```
+
+```{r executa-apartat-4-1-1-random-forest-fit, ref.label='apartat-4-1-1-random-forest-fit', echo=FALSE}
+```
+
+La combinació seleccionada és `mtry` = `r best_rf$mtry` i `min_n` = `r best_rf$min_n`, amb un RMSE mitjà de `r format(round(best_cv_rmse), big.mark = ".", trim = TRUE)` USD anuals en validació creuada.
+
+#### Avaluació del model
+
+Es compara el Random Forest amb una referència que assigna a totes les ofertes la mediana salarial d'entrenament. Els resultats corresponen al conjunt de test.
+
+```{r executa-apartat-4-1-1-random-forest-test-evaluation, ref.label='apartat-4-1-1-random-forest-test-evaluation', echo=FALSE}
+```
+
+El Random Forest millora la referència bàsica en MAE i RMSE. Al gràfic següent, la diagonal representa la predicció perfecta i la distància vertical indica l'error.
+
+```{r executa-apartat-4-1-1-random-forest-predictions, ref.label='apartat-4-1-1-random-forest-predictions', echo=FALSE, fig.height=3.5, fig.cap="Salari observat i predit en el conjunt de test"}
+```
+
+Les prediccions segueixen la tendència general, però presenten una dispersió considerable i desviacions grans, especialment en salaris alts. El model ajuda a identificar patrons, però no prediu amb precisió el salari exacte de cada oferta.
+
+#### Importància i interpretació de les variables
+
+A més d'avaluar la precisió del model, es busca identificar quines variables contribueixen més a les seves prediccions i si la variació d'aquestes variables s'associa amb salaris predits més alts o més baixos.
+
+**Gràfics seleccionats.** S'utilitzen dues representacions complementàries:
+
+- Un gràfic de barres amb les deu variables més importants segons la importància per permutació. Aquesta mesura quant augmenta l'error del model quan es desordenen els valors d'una variable; per tant, valors més alts indiquen una major utilitat predictiva. No informa per si sola de la direcció de la relació.
+- Un gràfic de diferències amb les variables numèriques i tecnològiques del top 10. Les barres comparen la predicció mitjana de dos escenaris, mantenint fixes les altres variables. Les tecnologies es comparen amb i sense detecció i l'experiència i la mida de l'empresa es comparen entre el percentil 25 i el percentil 75.
+
+Les variables categòriques no tenen un sol signe interpretatiu: la seva diferència depèn de les categories que es comparin i no tenen un ordre natural. Per això no s'inclouen al gràfic de direcció, però sí que apareixen al gràfic d'importància relativa.
+
+```{r executa-apartat-4-1-1-random-forest-importance, ref.label='apartat-4-1-1-random-forest-importance', echo=FALSE}
+```
+
+```{r executa-apartat-4-1-1-random-forest-importance-plot, ref.label='apartat-4-1-1-random-forest-importance-plot', echo=FALSE, fig.height=4.5, fig.cap="10 variables més importants segons la importància per permutació"}
+```
+
+```{r executa-apartat-4-1-1-random-forest-direction-plot, ref.label='apartat-4-1-1-random-forest-direction-plot', echo=FALSE, fig.height=3.5, fig.cap="Diferència mitjana predita per a variables seleccionades"}
+```
+
+**Resultats dels gràfics.** Les tres variables més importants són `r paste(head(imp_rf$variable, 3), collapse = ", ")`. La mida de l'empresa, l'experiència i diverses tecnologies apareixen també entre les variables amb major capacitat predictiva. En el gràfic de direcció, la detecció de `tech_openai`, `tech_pytorch` i `tech_computer_vision` s'associa amb prediccions salarials mitjanes més altes. En canvi, `tech_sql` i `tech_tableau` presenten diferències negatives en les comparacions mostrades.
+
+**Conclusió.** Els resultats indiquen que el perfil de l'empresa i les competències tecnològiques especialitzades tenen una gran rellevància predictiva en el model. Aquestes diferències, però, són associacions del Random Forest i no efectes causals: les variables correlacionades poden compartir importància i la direcció pot variar segons altres característiques de l'oferta. Els salaris analitzats són punts mitjans de forquilles publicades i no salaris efectivament cobrats.
+
+### 4.1.2. Model no supervisat
+
+#### Tria del model
+
+Es tria **k-means** perquè agrupa observacions semblants i permet descriure els perfils que apareixen en cada grup. És una anàlisi exploratòria que complementa la predicció del model supervisat.
+
+#### Preparació de les dades
+
+Es fan servir les mateixes variables que en el model supervisat. El salari es conserva per comparar els grups després, però no intervé en la seva formació. Les variables categòriques es converteixen en indicadors 0/1 amb *one-hot encoding*; les tecnologies i `has_tech_stack` ja són binàries.
+
+```{r executa-apartat-4-1-2-kmeans-preparacio, ref.label='apartat-4-1-2-kmeans-preparacio', echo=FALSE}
+```
+
+Per reduir l'asimetria de la mida de l'empresa, s'aplica el logaritme de `1 + company_size`. Aquesta variable i l'experiència es centren i s'escalen a desviació estàndard 1. Els indicadors 0/1 no s'estandarditzen individualment, per no amplificar les categories poc freqüents.
+
+```{r executa-apartat-4-1-2-kmeans-escalat, ref.label='apartat-4-1-2-kmeans-escalat', echo=FALSE}
+```
+
+La taula mostra el pes de cada bloc en la **distància euclidiana quadràtica mitjana** entre ofertes, calculat a partir de la variància de les seves columnes. Aquest pes no indica per si sol la importància final del bloc en els grups.
+
+```{r executa-apartat-4-1-2-kmeans-pes-blocs, ref.label='apartat-4-1-2-kmeans-pes-blocs', echo=FALSE}
+```
+
+El bloc de tecnologies, incloent-hi `has_tech_stack`, aporta un `r round(weights_km$percentatge[weights_km$bloc == "Tecnologies"], 1)` % de la distància quadràtica mitjana. No es modifica el seu pes, però es té en compte en interpretar els resultats.
+
+#### Selecció del nombre de grups
+
+Es proven entre 2 i 6 grups amb `Hartigan-Wong`, 25 inicialitzacions, un màxim de 100 iteracions i la mateixa llavor per a cada valor de *k*. `nstart` controla les inicialitzacions, no el nombre de grups.
+
+La taula resumeix els resultats de `Hartigan-Wong` amb 25 inicialitzacions. Es mostra la distància quadràtica dins dels grups, la silueta mitjana i la mida del grup més petit. La distància tendeix a disminuir en augmentar *k*, mentre que una silueta propera a 0 indica una separació feble.
+
+```{r executa-apartat-4-1-2-kmeans-grid, ref.label='apartat-4-1-2-kmeans-grid', echo=FALSE}
+```
+
+Les siluetes són baixes i relativament properes: passen de `r round(resultats_grid_km$silueta[resultats_grid_km$k == 2 & resultats_grid_km$nstart == 25 & resultats_grid_km$algorithm == "Hartigan-Wong"], 3)` amb 2 grups a `r round(resultats_grid_km$silueta[resultats_grid_km$k == 4 & resultats_grid_km$nstart == 25 & resultats_grid_km$algorithm == "Hartigan-Wong"], 3)` amb 4. S'escull **k = 4** amb `Hartigan-Wong` i 25 inicialitzacions com a compromís entre detall i mida dels grups. És una elecció parcialment arbitrària, no una prova que 4 sigui el nombre òptim; la silueta baixa indica que els grups se solapen.
+
+#### Caracterització dels grups
+
+La taula descriu els quatre grups amb les variables originals. El salari és el punt mig de la forquilla publicada; se'n mostren la mitjana i la mediana perquè els valors elevats poden influir en la mitjana.
+
+```{r executa-apartat-4-1-2-kmeans-propostes, ref.label='apartat-4-1-2-kmeans-propostes', echo=FALSE}
+```
+
+```{r executa-apartat-4-1-2-kmeans-categories, ref.label='apartat-4-1-2-kmeans-categories', echo=FALSE}
+```
+
+```{r executa-apartat-4-1-2-kmeans-tecnologies, ref.label='apartat-4-1-2-kmeans-tecnologies', echo=FALSE}
+```
+
+```{r executa-apartat-4-1-2-kmeans-interpretacio, ref.label='apartat-4-1-2-kmeans-interpretacio', echo=FALSE}
+```
+
+**Comparació dels perfils.** El grup 1 destaca per les empreses més petites i el grup 2 per tenir menys experiència. El grup 3 combina empreses més grans i més presència a San Francisco; el grup 4 destaca pel treball remot. Els noms descriuen tendències, no totes les ofertes de cada grup. Les diferències de tecnologies i ubicació són descriptives i no expliquen per si soles les diferències salarials.
+
+#### Representació dels perfils
+
+El mapa de calor compara el percentatge d'ofertes de cada grup segons la ubicació, la modalitat i quatre tecnologies (AWS, SQL, C++ i PyTorch): els tons més foscos indiquen percentatges més alts. Cada percentatge es calcula sobre totes les ofertes del grup. S'hi destaca San Francisco perquè és l'àrea metropolitana més freqüent, amb el `r round(100 * mean(df_km$metro_area == "San Francisco Bay Area"), 1)` % del conjunt, i concentra el `r round(g3$san_francisco, 1)` % del grup 3. També es mostren els valors no especificats: en particular, la manca d'ubicació del grup 4 no permet deduir que les seves ofertes siguin fora de San Francisco. La manca de detecció d'una tecnologia no implica necessàriament que l'oferta no la requereixi.
+
+```{r executa-apartat-4-1-2-kmeans-perfils-plot, ref.label='apartat-4-1-2-kmeans-perfils-plot', echo=FALSE, fig.height=3.5, fig.cap="Característiques dels grups (% d'ofertes)"}
+```
+
+#### Conclusions
+
+L'agrupament descriu perfils diferenciats per l'experiència, la mida de l'empresa, la ubicació i la modalitat. El grup de grans empreses i San Francisco presenta el salari mitjà més alt, mentre que el de menys experiència té el més baix. Els grups 1 i 4 tenen salaris mitjans semblants malgrat diferir en modalitat i en la freqüència d'AWS.
+
+El salari no ha intervingut en la creació dels grups, però la ubicació i les altres característiques descrites sí. Aquestes diferències són associacions, no efectes causals. A més, la silueta baixa i la presència de valors no especificats obliguen a interpretar els perfils com a exploratoris.
+
+## 4.2. Contrast d'hipòtesis
+
+### 4.2.1. Plantejament de la hipòtesi
+
+El Random Forest de l'apartat 4.1.1 ha identificat la mida de l'empresa, la detecció d'OpenAI, l'experiència, la ubicació i la detecció de PyTorch entre les cinc variables més importants per a la predicció salarial. En particular, el model associa una experiència més gran i la detecció d'OpenAI i PyTorch amb prediccions salarials més elevades. La importància predictiva, però, no indica per si sola si aquestes variables mantenen una associació amb el salari quan es consideren conjuntament.
+
+Per aprofundir-hi, es planteja el contrast següent:
+
+- **H₀:** tots els coeficients de les cinc variables són zero en el model conjunt.
+- **H₁:** almenys un d'aquests coeficients és diferent de zero.
+
+### 4.2.2. Metodologia
+
+S'ajusta una **regressió lineal múltiple** amb el punt mig de la forquilla salarial anual com a variable resposta i les cinc variables seleccionades com a explicatives. La mida empresarial es transforma amb $\log_2(1 + \text{mida})$ i l'experiència s'expressa en anys. La ubicació diferencia San Francisco, altres ubicacions conegudes i ubicació no especificada; les tecnologies indiquen si s'han detectat o no.
+
+El contrast global de Wald avalua conjuntament tots els coeficients explicatius, inclosos els dos corresponents a la ubicació. Com que una mateixa empresa pot publicar diverses ofertes, els errors estàndard són robustos i s'agrupen per empresa.
+
+Com a complement, es comparen els salaris mitjans de dos grups per a cadascuna de les cinc variables amb la prova bilateral de **Welch**, que no exigeix variàncies iguals. En cada comparació, $H_0$ estableix que les dues mitjanes són iguals i $H_1$, que són diferents. Aquests contrastos no ajusten per les altres variables i, per tant, responen a una pregunta diferent de la regressió conjunta. Per valorar la dependència entre ofertes també es calculen intervals de confiança percentils amb 10.000 remostrejos d'empreses. Els resultats s'interpreten amb un nivell de significació del 5 %.
+
+### 4.2.3. Exploració de les dades i normalitat
+
+Abans dels contrastos, s'examina la relació entre tecnologies mitjançant la correlació phi dels indicadors de detecció. També es calculen les correlacions de Pearson i Spearman entre el salari i les variables numèriques. Les mesures són descriptives i inclouen les ofertes sense cap tecnologia detectada; «no detectada» no garanteix que una tecnologia no es demani.
+
+```{r relacions-tecnologies}
+tech_cor <- cor(as.matrix(df_model %>% select(all_of(tech_vars))),
+                use = "pairwise.complete.obs")
+tech_pairs <- which(upper.tri(tech_cor, diag = FALSE), arr.ind = TRUE) %>%
+  as.data.frame() %>%
+  transmute(
+    variable_1 = str_remove(rownames(tech_cor)[row], "^tech_"),
+    variable_2 = str_remove(colnames(tech_cor)[col], "^tech_"),
+    phi = tech_cor[cbind(row, col)]
+  ) %>%
+  arrange(desc(abs(phi)))
+
+tech_pairs %>%
+  slice_head(n = 5) %>%
+  kable(col.names = c("Tecnologia 1", "Tecnologia 2", "Correlació phi"),
+        digits = 3, booktabs = TRUE,
+        caption = "Parelles de tecnologies amb més associació absoluta")
+```
+
+Algunes tecnologies apareixen sovint conjuntament: per exemple, la correlació phi entre PyTorch i TensorFlow és de `r round(tech_cor["tech_pytorch", "tech_tensorflow"], 3)`. Una diferència salarial observada per a una tecnologia pot, per tant, estar relacionada amb altres característiques de les mateixes ofertes.
+
+```{r relacions-numeriques}
+numeric_pairs <- tibble(
+  variable = c("experience_months", "company_size")
+) %>%
+  rowwise() %>%
+  mutate(
+    n = sum(complete.cases(df_model$salary_mid, df_model[[variable]])),
+    pearson = cor(df_model$salary_mid, df_model[[variable]],
+                  use = "complete.obs", method = "pearson"),
+    spearman = cor(df_model$salary_mid, df_model[[variable]],
+                   use = "complete.obs", method = "spearman")
+  ) %>%
+  ungroup()
+
+numeric_pairs %>%
+  kable(col.names = c("Variable", "n", "Pearson r", "Spearman rho"),
+        digits = c(0, 0, 3, 3), booktabs = TRUE,
+        caption = "Associació entre el salari i les variables numèriques")
+```
+
+L'experiència presenta una associació positiva amb el salari: la correlació de Pearson és de `r round(numeric_pairs$pearson[numeric_pairs$variable == "experience_months"], 3)` i la de Spearman, de `r round(numeric_pairs$spearman[numeric_pairs$variable == "experience_months"], 3)`. Per a la mida empresarial les correlacions són de `r round(numeric_pairs$pearson[numeric_pairs$variable == "company_size"], 3)` i `r round(numeric_pairs$spearman[numeric_pairs$variable == "company_size"], 3)`, respectivament; la diferència mostra que l'associació lineal i la basada en rangs no es resumeixen igual.
+
+La distribució salarial global es revisa amb un gràfic Q-Q i la prova de Shapiro-Wilk, la hipòtesi nul·la de la qual és la normalitat. Aquesta comprovació descriu el conjunt de salaris, però no determina la distribució dins de cada grup ni la dels residus de la regressió.
+
+```{r normalitat-salari}
+salaris_valids <- df_model$salary_mid[is.finite(df_model$salary_mid)]
+n_salaris_exclosos <- nrow(df_model) - length(salaris_valids)
+stopifnot(length(salaris_valids) >= 3, length(salaris_valids) <= 5000)
+normalitat_salari <- shapiro.test(salaris_valids)
+```
+
+```{r normalitat-salari-qq, fig.height=3.5, fig.cap="Gràfic Q-Q del salari anual"}
+ggplot(tibble(salari = salaris_valids), aes(sample = salari)) +
+  stat_qq(alpha = 0.4) +
+  stat_qq_line(color = "red") +
+  labs(x = "Quantils teòrics normals", y = "Quantils salarials (USD/any)") +
+  scale_y_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
+  theme_minimal()
+```
+
+Per a `r length(salaris_valids)` ofertes, amb `r n_salaris_exclosos` valors no finits exclosos, s'obté $W$ = `r round(unname(normalitat_salari$statistic), 3)` i $p$ = `r format.pval(normalitat_salari$p.value, digits = 3, eps = 0.001)`: al 5 %, `r if (normalitat_salari$p.value < 0.05) "es rebutja" else "no es rebutja"` la normalitat global. Les desviacions respecte de la línia del Q-Q mostren diferències amb la distribució normal. Les comparacions de Welch poden ser aproximadament vàlides amb grups grans, però cal considerar els valors extrems i la possible dependència entre ofertes.
+
+### 4.2.4. Comparacions salarials amb Welch
+
+Per a la mida empresarial es comparen les ofertes per sobre de la mediana amb les de mida igual o inferior; per a l'experiència, les de més de tres anys amb les de fins a tres anys. En les tecnologies es compara detecció amb no detecció i, en la ubicació, San Francisco amb les altres ubicacions conegudes. Les ofertes amb ubicació no especificada només s'exclouen d'aquesta última comparació.
+
+La diferència és la mitjana salarial del primer grup menys la del grup de referència. A més del valor $p$ de Welch, la taula mostra intervals percentils del 95 % calculats remostrejant empreses completes, mantenint les seves ofertes.
+
+```{r welch-variables-rf}
+variables_analitzades <- c("company_size", "tech_openai", "experience_months",
+                           "metro_area", "tech_pytorch")
+if (!setequal(head(imp_rf$variable, 5), variables_analitzades)) {
+  stop("Les cinc variables més importants han canviat; cal revisar els contrastos.")
+}
+stopifnot(all(df_model$tech_openai %in% c(0, 1)),
+          all(df_model$tech_pytorch %in% c(0, 1)))
+
+tall_mida <- median(df_model$company_size[
+  is.finite(df_model$company_size) & is.finite(df_model$salary_mid)
+])
+grups_rf <- list(
+  "Mida superior a la mediana" = if_else(
+    is.finite(df_model$company_size),
+    as.integer(df_model$company_size > tall_mida), NA_integer_
+  ),
+  "OpenAI detectat" = df_model$tech_openai,
+  "Experiència superior a 3 anys" = if_else(
+    is.finite(df_model$experience_months),
+    as.integer(df_model$experience_months > 36), NA_integer_
+  ),
+  "San Francisco" = case_when(
+    is.na(df_model$metro_area) | df_model$metro_area == "Not specified" ~ NA_integer_,
+    df_model$metro_area == "San Francisco Bay Area" ~ 1L,
+    TRUE ~ 0L
+  ),
+  "PyTorch detectat" = df_model$tech_pytorch
+)
+
+set.seed(42)
+resultats_rf <- imap_dfr(grups_rf, function(grup, nom) {
+  dades <- tibble(grup = grup, salari = df_model$salary_mid,
+                  empresa = df_model$company) %>%
+    filter(!is.na(grup), is.finite(salari))
+  stopifnot(all(!is.na(dades$empresa)), all(nzchar(str_trim(dades$empresa))))
+  primer <- dades$salari[dades$grup == 1]
+  referencia <- dades$salari[dades$grup == 0]
+  stopifnot(length(primer) >= 2, length(referencia) >= 2)
+  prova <- t.test(primer, referencia, var.equal = FALSE)
+
+  empreses <- dades %>%
+    group_by(empresa) %>%
+    summarise(n_1 = sum(grup == 1), suma_1 = sum(salari[grup == 1]),
+              n_0 = sum(grup == 0), suma_0 = sum(salari[grup == 0]),
+              .groups = "drop")
+  diferencies <- replicate(10000, {
+    mostra <- empreses[sample.int(nrow(empreses), replace = TRUE), ]
+    n_1 <- sum(mostra$n_1)
+    n_0 <- sum(mostra$n_0)
+    if (n_1 == 0 || n_0 == 0) stop("Un grup és buit en el remostreig.")
+    sum(mostra$suma_1) / n_1 - sum(mostra$suma_0) / n_0
+  })
+  interval <- quantile(diferencies, c(0.025, 0.975))
+  tibble(variable = nom, n_1 = length(primer), n_0 = length(referencia),
+         diferencia = unname(prova$estimate[1] - prova$estimate[2]),
+         p_welch = prova$p.value, inferior = unname(interval[1]),
+         superior = unname(interval[2]))
+})
+
+resultats_rf %>%
+  transmute(
+    variable, n_1, n_0,
+    diferencia = format(round(diferencia), big.mark = ".", trim = TRUE),
+    p_welch = format.pval(p_welch, digits = 3, eps = 0.001),
+    interval = paste0("[", format(round(inferior), big.mark = ".", trim = TRUE),
+                      "; ", format(round(superior), big.mark = ".", trim = TRUE), "]")
+  ) %>%
+  kable(col.names = c("Primer grup", "n 1", "n 0", "Diferència", "p Welch",
+                      "IC 95 % per empresa"),
+        booktabs = TRUE, caption = "Comparacions salarials (USD/any)")
+```
+
+```{r welch-variables-plot, fig.height=3.5, fig.cap="Diferències salarials i intervals de confiança per empresa"}
+ggplot(resultats_rf, aes(x = diferencia, y = reorder(variable, diferencia))) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey40") +
+  geom_errorbar(aes(xmin = inferior, xmax = superior), width = 0.2,
+                orientation = "y", color = "steelblue") +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
+  labs(x = "Diferència de mitjanes (USD/any)", y = NULL) +
+  theme_minimal()
+```
+
+`r if (all(resultats_rf$diferencia > 0)) "Les diferències observades són positives." else "El signe de cada diferència indica quin grup té un salari mitjà més alt."` Per exemple, la diferència per a les ofertes en què es detecta OpenAI és de `r format(round(resultats_rf$diferencia[resultats_rf$variable == "OpenAI detectat"]), big.mark = ".", trim = TRUE)` USD anuals respecte del grup de referència. La mediana utilitzada per a la mida és de `r format(tall_mida, big.mark = ".", trim = TRUE)` treballadors. Aquestes diferències no estan ajustades per les altres característiques de les ofertes.
+
+Els valors $p$ de Welch pressuposen independència entre ofertes, mentre que els intervals de la taula i del gràfic es basen en el remostreig per empresa. `r if (with(resultats_rf[resultats_rf$variable == "San Francisco", ], inferior <= 0 && superior >= 0 && p_welch < 0.05)) "Per a San Francisco, l'interval per empresa inclou zero malgrat el valor p petit de Welch; la conclusió és sensible a la manera de considerar la dependència." else if (with(resultats_rf[resultats_rf$variable == "San Francisco", ], inferior <= 0 && superior >= 0)) "Per a San Francisco, l'interval per empresa inclou zero." else "Per a San Francisco, l'interval per empresa no inclou zero."` `r if (with(resultats_rf[resultats_rf$variable == "Mida superior a la mediana", ], inferior > 0 && inferior < 1000)) "Per a la mida empresarial, el límit inferior és molt proper a zero i també requereix cautela." else ""` Els intervals són individuals i no corregeixen els valors $p$ de Welch.
+
+### 4.2.5. Resultats de la regressió conjunta
+
+La regressió permet estimar l'associació de cada variable mantenint fixes les altres incloses en el model. El contrast global comprova la hipòtesi plantejada a l'inici; els intervals individuals ajuden després a interpretar les estimacions.
+
+```{r regressio-conjunta}
+if (any(df_model$company_size < 0, na.rm = TRUE)) {
+  stop("La mida de l'empresa no pot ser negativa.")
+}
+
+dades_conjuntes <- df_model %>%
+  filter(is.finite(salary_mid), is.finite(company_size),
+         is.finite(experience_months), is.finite(tech_openai),
+         is.finite(tech_pytorch)) %>%
+  mutate(
+    mida_log2 = log2(1 + company_size),
+    experiencia_anys = experience_months / 12,
+    zona = factor(case_when(
+      is.na(metro_area) | metro_area == "Not specified" ~ "No_especificada",
+      metro_area == "San Francisco Bay Area" ~ "SF",
+      TRUE ~ "Altres"
+    ), levels = c("Altres", "SF", "No_especificada"))
+  )
+
+n_exclosos_conjunt <- nrow(df_model) - nrow(dades_conjuntes)
+stopifnot(all(!is.na(dades_conjuntes$company)),
+          all(nzchar(str_trim(dades_conjuntes$company))))
+model_conjunt <- lm(salary_mid ~ mida_log2 + tech_openai + experiencia_anys +
+                      zona + tech_pytorch, data = dades_conjuntes)
+n_empreses_conjunt <- n_distinct(dades_conjuntes$company)
+stopifnot(!anyNA(coef(model_conjunt)),
+          n_empreses_conjunt > length(coef(model_conjunt)))
+vcov_empresa <- sandwich::vcovCL(model_conjunt, cluster = dades_conjuntes$company,
+                                  type = "HC1")
+gl_empresa <- n_empreses_conjunt - 1
+prova_conjunta <- car::linearHypothesis(
+  model_conjunt, names(coef(model_conjunt))[-1],
+  vcov. = vcov_empresa, test = "F", error.df = gl_empresa
+)
+
+tibble(
+  ofertes = nrow(dades_conjuntes),
+  empreses = n_empreses_conjunt,
+  f = prova_conjunta$F[2],
+  graus = paste(prova_conjunta$Df[2], prova_conjunta$Res.Df[2], sep = ", "),
+  p = format.pval(prova_conjunta[["Pr(>F)"]][2], digits = 3, eps = 0.001)
+) %>%
+  kable(col.names = c("Ofertes", "Empreses", "F", "Graus de llibertat", "Valor p"),
+        digits = 2, booktabs = TRUE, caption = "Contrast conjunt amb errors agrupats per empresa")
+```
+
+S'han exclòs `r n_exclosos_conjunt` ofertes per valors no finits. Al 5 %, `r if (prova_conjunta[["Pr(>F)"]][2] < 0.05) "es rebutja" else "no es rebutja"` la hipòtesi nul·la conjunta. `r if (prova_conjunta[["Pr(>F)"]][2] < 0.05) "Hi ha evidència d'associació per a almenys un coeficient, però no necessàriament per a tots." else "No hi ha evidència suficient per afirmar que algun coeficient sigui diferent de zero."`
+
+```{r regressio-conjunta-coeficients}
+proves_coef <- lmtest::coeftest(model_conjunt, vcov. = vcov_empresa, df = gl_empresa)
+coef_conjunt <- tibble(
+  terme = rownames(proves_coef),
+  estimacio = unname(proves_coef[, "Estimate"]),
+  error = unname(proves_coef[, "Std. Error"])
+) %>%
+  filter(terme != "(Intercept)") %>%
+  mutate(
+    inferior = estimacio - qt(0.975, gl_empresa) * error,
+    superior = estimacio + qt(0.975, gl_empresa) * error,
+    comparacio = recode(
+      terme,
+      mida_log2 = "Mida: duplicar (1 + treballadors)",
+      tech_openai = "OpenAI: detectat vs no detectat",
+      experiencia_anys = "Experiència: un any més",
+      zonaSF = "San Francisco vs altres ubicacions conegudes",
+      zonaNo_especificada = "Ubicació no especificada vs altres conegudes",
+      tech_pytorch = "PyTorch: detectat vs no detectat"
+    )
+  )
+
+noms_coef <- c(
+  mida_log2 = "la mida empresarial", tech_openai = "la detecció d'OpenAI",
+  experiencia_anys = "l'experiència", zonaSF = "San Francisco",
+  tech_pytorch = "la detecció de PyTorch"
+)
+coef_principals <- coef_conjunt %>% filter(terme %in% names(noms_coef))
+coef_positius <- coef_principals %>% filter(inferior > 0) %>% pull(terme)
+coef_amb_zero <- coef_principals %>%
+  filter(inferior <= 0, superior >= 0) %>% pull(terme)
+enumeracio <- function(x) {
+  if (length(x) == 1) return(x)
+  paste0(paste(head(x, -1), collapse = ", "), " i ", tail(x, 1))
+}
+
+coef_conjunt %>%
+  transmute(
+    comparacio,
+    estimacio = format(round(estimacio), big.mark = ".", trim = TRUE),
+    interval = paste0("[", format(round(inferior), big.mark = ".", trim = TRUE),
+                      "; ", format(round(superior), big.mark = ".", trim = TRUE), "]")
+  ) %>%
+  kable(col.names = c("Comparació ajustada", "Estimació", "IC 95 %"),
+        booktabs = TRUE, caption = "Coeficients ajustats (USD/any)")
+```
+
+```{r regressio-conjunta-coeficients-plot, fig.height=4, fig.cap="Coeficients i intervals de confiança agrupats per empresa"}
+ggplot(coef_conjunt, aes(x = estimacio, y = reorder(str_wrap(comparacio, 30), estimacio))) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey40") +
+  geom_errorbar(aes(xmin = inferior, xmax = superior), width = 0.2,
+                orientation = "y", color = "steelblue") +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
+  labs(x = "Coeficient ajustat (USD/any)", y = NULL) +
+  theme_minimal()
+```
+
+Mantenint fixes les altres variables, `r if (length(coef_positius) > 0) paste0(enumeracio(unname(noms_coef[coef_positius])), if (length(coef_positius) == 1) " presenta" else " presenten", " estimacions positives amb intervals que exclouen zero.") else "cap de les cinc comparacions principals no presenta un interval completament positiu."` El coeficient de mida correspon a duplicar **1 + el nombre de treballadors**, no exactament el nombre de treballadors.
+
+`r if (length(coef_amb_zero) > 0) paste0("Els intervals corresponents a ", enumeracio(unname(noms_coef[coef_amb_zero])), " inclouen zero.") else "Cap dels intervals de les cinc comparacions principals no inclou zero."` La regressió i Welch responen a preguntes diferents: la primera considera les altres variables i agrupa els errors per empresa. La categoria d'ubicació no especificada també s'inclou en el model, comparada amb les altres ubicacions conegudes. Els intervals són individuals, no simultanis. El model explica el `r round(100 * summary(model_conjunt)$r.squared, 1)` % de la variabilitat salarial de les dades utilitzades per ajustar-lo, no de dades noves.
+
+El gràfic de residus permet revisar si la forma lineal descriu adequadament les dades: la línia horitzontal marca zero i la corba resumeix la tendència.
+
+```{r regressio-conjunta-residus, fig.height=3.5, fig.cap="Residus respecte dels salaris ajustats"}
+tibble(ajustat = fitted(model_conjunt), residu = residuals(model_conjunt)) %>%
+  ggplot(aes(x = ajustat, y = residu)) +
+  geom_point(alpha = 0.25, size = 0.8) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey40") +
+  geom_smooth(method = "loess", se = FALSE, color = "steelblue") +
+  scale_x_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
+  scale_y_continuous(labels = scales::label_number(big.mark = ".", decimal.mark = ",")) +
+  labs(x = "Salari ajustat (USD/any)", y = "Residu (USD/any)") +
+  theme_minimal()
+```
+
+Els residus mostren alguns desajustos grans i la corba baixa a l'extrem dels salaris ajustats, on hi ha poques ofertes. Això recomana cautela amb la forma lineal en aquest extrem; els errors agrupats no corregeixen una possible especificació inadequada del model.
+
+### 4.2.6. Conclusions
+
+`r if (prova_conjunta[["Pr(>F)"]][2] < 0.05) "Els resultats indiquen una associació conjunta entre les variables seleccionades i el salari anunciat." else "El contrast no aporta evidència suficient d'una associació conjunta entre les variables seleccionades i el salari anunciat."` `r if (length(coef_positius) > 0) paste0("Els intervals corresponents a ", enumeracio(unname(noms_coef[coef_positius])), " indiquen associacions positives en el model conjunt.") else ""` `r if (length(coef_amb_zero) > 0) paste0("Els intervals corresponents a ", enumeracio(unname(noms_coef[coef_amb_zero])), " inclouen zero.") else ""`
+
+L'anàlisi és **exploratòria**: les variables s'han seleccionat amb les mateixes dades, s'han fet diverses comparacions sense ajustar els valors $p$ per multiplicitat i la mida i l'experiència inclouen valors imputats. Els procediments agrupats pressuposen independència entre empreses. A més, el salari és el punt mig d'una forquilla anunciada, no necessàriament el salari final. Per tot això, les associacions observades no permeten establir relacions causals.
 
 # 5. Representació dels resultats
 
-# 6. Resolució del problema
+Les taules i els gràfics dels apartats 3.3 i 4 mostren la distribució salarial, els valors extrems i els resultats dels models i del contrast.
 
 # 7. Codi
 
-Tot el codi de la pràctica és en aquest document RMarkdown, disponible al repositori: <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>. En compilar-lo (Knit) s'executen la neteja, l'anàlisi i la representació de les dades, i es genera aquesta memòria.
+El codi de la pràctica es defineix al principi d'aquest fitxer RMarkdown i s'executa en l'ordre dels apartats de la memòria. A continuació es mostra agrupat per apartats; els blocs següents són només per consultar-lo i no es tornen a executar.
 
-Per respectar el límit de pàgines, a la memòria només es mostra el codi dels passos que justifiquen decisions (selecció de dades, neteja, models i contrastos). La resta de blocs, com les taules i els gràfics, s'executen però no es mostren; el seu codi, comentat, es pot consultar al fitxer `.Rmd`.
+El document complet és disponible al repositori: <https://github.com/pauubach5/tcvd-pr3-wttj-salaris>.
 
 **Estructura del repositori:**
 
-- `code/PR3_memoria.Rmd`: codi de la pràctica i text de la memòria.
+- `PR3_memoria.Rmd`: codi de la pràctica i text de la memòria.
 - `data/wttj_job_offers.csv`: dades originals, obtingudes per web scraping a la Pràctica 1.
 - `data/wttj_job_offers_final.csv`: dades finals analitzades, generades per aquest codi.
+- `models/`: models k-means de 4 i 5 grups, generats per aquest codi.
 - `README.md`: descripció del repositori i dels seus integrants.
 
-**Reproducció:** cal R (versió 4.3 o superior) amb els paquets `tidyverse`, `here`, `knitr`, `kableExtra`, `scales` i `rmarkdown`, i una instal·lació de LaTeX per generar el PDF (per exemple, amb `tinytex::install_tinytex()`). Les rutes es construeixen amb el paquet `here`, de manera que el codi funciona sense canvis en qualsevol ordinador si s'obre el projecte de RStudio del repositori.
+**Reproducció:** cal R (versió 4.3 o superior) amb els paquets `tidyverse`, `tidymodels`, `ranger`, `cluster`, `here`, `knitr`, `kableExtra`, `scales`, `sandwich`, `lmtest`, `car` i `rmarkdown`, i una instal·lació de LaTeX per generar el PDF (per exemple, amb `tinytex::install_tinytex()`). Les rutes es construeixen amb el paquet `here`, de manera que el codi funciona sense canvis en qualsevol ordinador si s'obre el projecte de RStudio del repositori.
+
+## Configuració inicial
+
+
+**`apartat-0-configuracio`**
+
+```{r codi-apartat-0-configuracio, ref.label='apartat-0-configuracio', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 1: Descripció del dataset
+
+
+**`apartat-1-load`**
+
+```{r codi-apartat-1-load, ref.label='apartat-1-load', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-1-nulls`**
+
+```{r codi-apartat-1-nulls, ref.label='apartat-1-nulls', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-1-categorical-values`**
+
+```{r codi-apartat-1-categorical-values, ref.label='apartat-1-categorical-values', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-1-countries`**
+
+```{r codi-apartat-1-countries, ref.label='apartat-1-countries', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 2.1: Selecció de files
+
+
+**`apartat-2-1-row-selection`**
+
+```{r codi-apartat-2-1-row-selection, ref.label='apartat-2-1-row-selection', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 2.2: Selecció de columnes
+
+
+**`apartat-2-2-column-checks`**
+
+```{r codi-apartat-2-2-column-checks, ref.label='apartat-2-2-column-checks', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-2-2-column-selection`**
+
+```{r codi-apartat-2-2-column-selection, ref.label='apartat-2-2-column-selection', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 2.3: Creació de variables
+
+
+**`apartat-2-3-target`**
+
+```{r codi-apartat-2-3-target, ref.label='apartat-2-3-target', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-2-3-tech-frequency`**
+
+```{r codi-apartat-2-3-tech-frequency, ref.label='apartat-2-3-tech-frequency', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-2-3-tech-dummies`**
+
+```{r codi-apartat-2-3-tech-dummies, ref.label='apartat-2-3-tech-dummies', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-2-3-tech-top`**
+
+```{r codi-apartat-2-3-tech-top, ref.label='apartat-2-3-tech-top', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 2.4: Resum del dataset seleccionat
+
+
+**`apartat-2-4-summary`**
+
+```{r codi-apartat-2-4-summary, ref.label='apartat-2-4-summary', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 3: Passos previs de neteja
+
+
+**`apartat-3-previs-cities-check`**
+
+```{r codi-apartat-3-previs-cities-check, ref.label='apartat-3-previs-cities-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-previs-cities`**
+
+```{r codi-apartat-3-previs-cities, ref.label='apartat-3-previs-cities', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-previs-duplicates-check`**
+
+```{r codi-apartat-3-previs-duplicates-check, ref.label='apartat-3-previs-duplicates-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-previs-duplicates`**
+
+```{r codi-apartat-3-previs-duplicates, ref.label='apartat-3-previs-duplicates', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 3.1: Valors mancants
+
+
+**`apartat-3-1-missing-check`**
+
+```{r codi-apartat-3-1-missing-check, ref.label='apartat-3-1-missing-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-experience-na`**
+
+```{r codi-apartat-3-1-experience-na, ref.label='apartat-3-1-experience-na', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-experience-treatment`**
+
+```{r codi-apartat-3-1-experience-treatment, ref.label='apartat-3-1-experience-treatment', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-tech-na-check`**
+
+```{r codi-apartat-3-1-tech-na-check, ref.label='apartat-3-1-tech-na-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-tech-na-treatment`**
+
+```{r codi-apartat-3-1-tech-na-treatment, ref.label='apartat-3-1-tech-na-treatment', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-city-na-check`**
+
+```{r codi-apartat-3-1-city-na-check, ref.label='apartat-3-1-city-na-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-1-missing-treatment`**
+
+```{r codi-apartat-3-1-missing-treatment, ref.label='apartat-3-1-missing-treatment', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 3.2: Tipus de dada
+
+
+**`apartat-3-2-company-size`**
+
+```{r codi-apartat-3-2-company-size, ref.label='apartat-3-2-company-size', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-2-types`**
+
+```{r codi-apartat-3-2-types, ref.label='apartat-3-2-types', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 3.3: Valors extrems
+
+
+**`apartat-3-3-outliers`**
+
+```{r codi-apartat-3-3-outliers, ref.label='apartat-3-3-outliers', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-3-outlier-companies`**
+
+```{r codi-apartat-3-3-outlier-companies, ref.label='apartat-3-3-outlier-companies', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-3-salary-boxplot`**
+
+```{r codi-apartat-3-3-salary-boxplot, ref.label='apartat-3-3-salary-boxplot', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 3.4: Altres mètodes de neteja
+
+
+**`apartat-3-4-metro-area`**
+
+```{r codi-apartat-3-4-metro-area, ref.label='apartat-3-4-metro-area', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-4-roles`**
+
+```{r codi-apartat-3-4-roles, ref.label='apartat-3-4-roles', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-4-tech-threshold-check`**
+
+```{r codi-apartat-3-4-tech-threshold-check, ref.label='apartat-3-4-tech-threshold-check', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-3-4-export`**
+
+```{r codi-apartat-3-4-export, ref.label='apartat-3-4-export', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 4.1.1: Model supervisat
+
+
+**`apartat-4-1-1-prep-data-model`**
+
+```{r codi-apartat-4-1-1-prep-data-model, ref.label='apartat-4-1-1-prep-data-model', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-recipe`**
+
+```{r codi-apartat-4-1-1-random-forest-recipe, ref.label='apartat-4-1-1-random-forest-recipe', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-specs`**
+
+```{r codi-apartat-4-1-1-random-forest-specs, ref.label='apartat-4-1-1-random-forest-specs', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-tune`**
+
+```{r codi-apartat-4-1-1-random-forest-tune, ref.label='apartat-4-1-1-random-forest-tune', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-fit`**
+
+```{r codi-apartat-4-1-1-random-forest-fit, ref.label='apartat-4-1-1-random-forest-fit', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-test-evaluation`**
+
+```{r codi-apartat-4-1-1-random-forest-test-evaluation, ref.label='apartat-4-1-1-random-forest-test-evaluation', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-predictions`**
+
+```{r codi-apartat-4-1-1-random-forest-predictions, ref.label='apartat-4-1-1-random-forest-predictions', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-importance`**
+
+```{r codi-apartat-4-1-1-random-forest-importance, ref.label='apartat-4-1-1-random-forest-importance', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-importance-plot`**
+
+```{r codi-apartat-4-1-1-random-forest-importance-plot, ref.label='apartat-4-1-1-random-forest-importance-plot', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-1-random-forest-direction-plot`**
+
+```{r codi-apartat-4-1-1-random-forest-direction-plot, ref.label='apartat-4-1-1-random-forest-direction-plot', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 4.1.2: Model no supervisat
+
+
+**`apartat-4-1-2-kmeans-preparacio`**
+
+```{r codi-apartat-4-1-2-kmeans-preparacio, ref.label='apartat-4-1-2-kmeans-preparacio', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-escalat`**
+
+```{r codi-apartat-4-1-2-kmeans-escalat, ref.label='apartat-4-1-2-kmeans-escalat', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-pes-blocs`**
+
+```{r codi-apartat-4-1-2-kmeans-pes-blocs, ref.label='apartat-4-1-2-kmeans-pes-blocs', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-grid`**
+
+```{r codi-apartat-4-1-2-kmeans-grid, ref.label='apartat-4-1-2-kmeans-grid', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-propostes`**
+
+```{r codi-apartat-4-1-2-kmeans-propostes, ref.label='apartat-4-1-2-kmeans-propostes', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-categories`**
+
+```{r codi-apartat-4-1-2-kmeans-categories, ref.label='apartat-4-1-2-kmeans-categories', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-tecnologies`**
+
+```{r codi-apartat-4-1-2-kmeans-tecnologies, ref.label='apartat-4-1-2-kmeans-tecnologies', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-interpretacio`**
+
+```{r codi-apartat-4-1-2-kmeans-interpretacio, ref.label='apartat-4-1-2-kmeans-interpretacio', eval=FALSE, echo=TRUE}
+```
+
+**`apartat-4-1-2-kmeans-perfils-plot`**
+
+```{r codi-apartat-4-1-2-kmeans-perfils-plot, ref.label='apartat-4-1-2-kmeans-perfils-plot', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 4.2.3: Exploració de les dades
+
+**`relacions-tecnologies`**
+
+```{r codi-relacions-tecnologies, ref.label='relacions-tecnologies', eval=FALSE, echo=TRUE}
+```
+
+**`relacions-numeriques`**
+
+```{r codi-relacions-numeriques, ref.label='relacions-numeriques', eval=FALSE, echo=TRUE}
+```
+
+**`normalitat-salari`**
+
+```{r codi-normalitat-salari, ref.label='normalitat-salari', eval=FALSE, echo=TRUE}
+```
+
+**`normalitat-salari-qq`**
+
+```{r codi-normalitat-salari-qq, ref.label='normalitat-salari-qq', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 4.2.4: Comparacions salarials amb Welch
+
+**`welch-variables-rf`**
+
+```{r codi-welch-variables-rf, ref.label='welch-variables-rf', eval=FALSE, echo=TRUE}
+```
+
+**`welch-variables-plot`**
+
+```{r codi-welch-variables-plot, ref.label='welch-variables-plot', eval=FALSE, echo=TRUE}
+```
+
+## Apartat 4.2.5: Resultats de la regressió conjunta
+
+**`regressio-conjunta`**
+
+```{r codi-regressio-conjunta, ref.label='regressio-conjunta', eval=FALSE, echo=TRUE}
+```
+
+**`regressio-conjunta-coeficients`**
+
+```{r codi-regressio-conjunta-coeficients, ref.label='regressio-conjunta-coeficients', eval=FALSE, echo=TRUE}
+```
+
+**`regressio-conjunta-coeficients-plot`**
+
+```{r codi-regressio-conjunta-coeficients-plot, ref.label='regressio-conjunta-coeficients-plot', eval=FALSE, echo=TRUE}
+```
+
+**`regressio-conjunta-residus`**
+
+```{r codi-regressio-conjunta-residus, ref.label='regressio-conjunta-residus', eval=FALSE, echo=TRUE}
+```
 
 # 8. Vídeo
 
@@ -783,7 +2035,7 @@ Enllaç al vídeo (Google Drive UOC): <**PENDENT**>
 
 **Dades:** ofertes de feina de Welcome to the Jungle (<https://www.welcometothejungle.com>), obtingudes amb l'scraper de la Pràctica 1. Les dades pertanyen a la plataforma i a les empreses que hi publiquen les ofertes. Només s'ha recollit informació pública, sense dades personals, i amb finalitat exclusivament acadèmica. El dataset net d'aquesta pràctica es distribueix sota la llicència CC BY-NC-SA 4.0, que permet reutilitzar-lo citant-ne la font, sense ús comercial i amb les mateixes condicions.
 
-**Programari:** R (GPL-2 | GPL-3) i els paquets `tidyverse` (MIT), `here` (MIT), `knitr` (GPL), `kableExtra` (MIT), `scales` (MIT) i `rmarkdown` (GPL-3).
+**Programari:** R (GPL-2 | GPL-3) i els paquets `tidyverse` (MIT), `tidymodels` (MIT), `ranger` (GPL-3), `cluster` (GPL >= 2), `here` (MIT), `knitr` (GPL), `kableExtra` (MIT), `scales` (MIT), `sandwich` (GPL-2 | GPL-3), `car` (GPL >= 2), `rmarkdown` (GPL-3).
 
 **Bibliografia:**
 

@@ -55,3 +55,13 @@ src/*.so
 src/*.dll
 
 .DS_Store
+
+# Fitxers intermedis de LaTeX
+*.log
+PR3_memoria.tex
+
+# PDF desactualitzat: treure aquesta línia quan es generi el PDF final
+PR3_memoria.pdf
+
+# Enunciat de la pràctica
+M2.951_*.pdf
