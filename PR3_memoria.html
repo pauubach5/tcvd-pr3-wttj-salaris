@@ -2330,11 +2330,131 @@ establir relacions causals.</p>
 </div>
 </div>
 </div>
-<div id="representació-dels-resultats" class="section level1">
-<h1>5. Representació dels resultats</h1>
-<p>Les taules i els gràfics dels apartats 3.3 i 4 mostren la distribució
-salarial, els valors extrems i els resultats dels models i del
-contrast.</p>
+<div id="resolució-del-problema-i-conclusions" class="section level1">
+<h1>6. Resolució del problema i conclusions</h1>
+<p>La pregunta inicial del projecte era determinar quins factors
+s’associen amb el salari de les ofertes de feina del sector de dades i
+quines tecnologies corresponen a salaris més alts. Per respondre-la,
+l’anàlisi no s’ha plantejat de manera directa, sinó que ha avançat per
+dos passos exploratoris. Primer, el Random Forest i el k-means han
+permès identificar patrons generals i perfils relacionats amb el salari.
+Després, aquest coneixement preliminar ha servit per seleccionar les
+cinc variables que formaven part del contrast d’hipòtesis.</p>
+<p>Aquest ordre és important: els dos primers models no estableixen per
+si sols una relació definitiva entre les variables i el salari. El
+Random Forest mostra quines variables ajuden més a predir i el k-means
+descriu grups d’ofertes amb característiques semblants. Tots dos són,
+per tant, eines exploratòries que orienten l’anàlisi següent. El
+contrast d’hipòtesis permet aprofundir en una selecció concreta de
+variables i valorar si mantenen associacions amb el salari quan es
+consideren conjuntament.</p>
+<div id="conclusions-generals" class="section level2">
+<h2>Conclusions generals</h2>
+<p>Els resultats indiquen que el salari anunciat presenta associacions
+amb l’experiència demanada, la mida de l’empresa, l’stack tecnològic
+requerit i la zona geogràfica específica de les ofertes. Les
+associacions més clares apareixen en l’experiència i en el coneixement
+de PyTorch. També la mida de l’empresa mostra una associació positiva
+quan es manté el model constant per a les altres variables
+seleccionades, la qual cosa ha sigut una troballa inesperada.</p>
+</div>
+<div id="resultats-del-modelatge-preliminar" class="section level2">
+<h2>Resultats del modelatge preliminar</h2>
+<p>En el model supervisat, el Random Forest demostra la seva millora
+predictiva comparat amb un model basat en el mediana directa de les
+dades, el MAE passa de 51.321 a 37.160 USD anuals i el RMSE, de 71.055 a
+52.308 USD anuals. Tot i això, les prediccions continuen essent
+aproximades i presenten una dispersió considerable, especialment en els
+salaris més alts. Això avança una de les conclusions finals, els models
+ajuden a trobar tendències associatives entre les variables, però no son
+fiables per predir salaris d’ofertes individuals. La mida de l’empresa,
+l’experiència i diverses tecnologies apareixen entre les variables amb
+més capacitat predictiva.</p>
+<p>El model no supervisat completa aquesta interpretació: els quatre
+grups descriuen perfils diferents segons l’experiència, la mida de
+l’empresa, la ubicació i la modalitat de treball. El grup format per
+grans empreses i gran presència a San Francisco presenta el salari mitjà
+més alt, 246.405 USD anuals, mentre que el grup amb menys experiència
+presenta el salari mitjà més baix, 188.881 USD anuals. La separació dels
+grups és limitada i la silueta baixa indica que els perfils se solapen.
+Per això, aquest resultat s’ha d’entendre com una tendència descriptiva
+i no com una classificació clara i natural de les ofertes.</p>
+</div>
+<div id="contrast-dhipotesi-les-5-variables-amb-més-impacte." class="section level2">
+<h2>Contrast d’hipotesi, les 5 variables amb més impacte.</h2>
+<p>Les cinc variables principals seleccionades, mida de l’empresa,
+detecció d’OpenAI, experiència, ubicació i detecció de PyTorch, provenen
+principalment dels resultats del Random Forest. Aquest model havia
+identificat aquestes variables com les més rellevants per predir el
+salari. D’altra banda, l’agrupament no supervisat també va mostrar
+tendències coherents: els perfils amb més experiència, empreses més
+grans i presència a San Francisco presentaven salaris mitjans més
+elevats. Aquestes coincidències indiquen que les variables són
+candidates interessants per ampliar l’anàlisi mitjançant un contrast
+conjunt.</p>
+<p>Per aprofundir-hi, s’ha ajustat una regressió lineal múltiple i s’ha
+realitzat un contrast global de Wald. Les 1.153 ofertes i les 435
+empreses incloses en el model permeten concloure que existeix una
+associació conjunta entre almenys una d’aquestes variables i el salari
+anunciat: <span class="math inline">\(F(6,434)=32,77\)</span>, <span class="math inline">\(p&lt;0,001\)</span>. Aquest contrast no permet
+afirmar, però, que totes les cinc variables siguin independentment
+associades amb el salari.</p>
+<p>En la regressió conjunta, considerant les altres variables incloses
+al model i agrupant els errors per empresa, les associacions positives
+més completes són les següents:</p>
+<ul>
+<li><strong>Experiència:</strong> 10.888 USD anuals més per cada any
+addicional, amb un interval del 95 % de [8.521; 13.254].</li>
+<li><strong>Detecció de PyTorch:</strong> 36.273 USD anuals més respecte
+de les ofertes sense detecció, amb un interval del 95 % de [16.673;
+55.874].</li>
+<li><strong>Mida de l’empresa:</strong> 3.448 USD anuals més quan es
+duplica <span class="math inline">\(1+\text{nombre de
+treballadors}\)</span>, amb un interval del 95 % de [942; 5.954].</li>
+</ul>
+<p>Els intervals d’aquestes tres variables no inclouen zero. Això
+constitueix la prova ajustada més clara d’una associació positiva amb el
+salari dins d’aquest conjunt de dades.</p>
+<p>La detecció d’OpenAI i la ubicació de San Francisco també presenten
+diferències positives en els seus coeficients estimats i en els
+contrastos descriptius. En la regressió conjunta, però, els seus
+intervals del 95 % inclouen zero: [-5.289; 136.623] per a OpenAI i
+[-11.073; 42.680] per a San Francisco. Per tant, no podem afirmar una
+associació independentment significativa per a aquestes dues variables
+quan es consideren totes les altres alhora.</p>
+<p>Les comparacions complementàries de Welch mostren patrons
+concordants, però no ajustats per les altres característiques: les
+ofertes amb més experiència, que detecten OpenAI o PyTorch, o que
+pertanyen a empreses més grans presenten salaris mitjans superiors.
+Així, aquests contrastos reforcen les tendències observades en els
+models exploratoris sense demostrar que les diferències siguin causals
+ni que totes les variables siguin estadísticament independents.</p>
+</div>
+<div id="interpretació-i-conclusions" class="section level2">
+<h2>Interpretació i conclusions</h2>
+<p>El projecte permet concloure que les dades recollides mostren
+<strong>tendències associatives</strong> entre el salari i diverses
+característiques de les ofertes. La mida de l’empresa i l’experiència
+apareixen com a factors estables en les diferents parts de l’anàlisi, i
+PyTorch destaca especialment entre les tecnologies analitzades. La
+combinació d’un model supervisat, un model no supervisat i un contrast
+conjunt proporciona una visió més completa que cada una d’aquestes
+tècniques per separat.</p>
+<p>No obstant això, no es pot afirmar que aquestes variables provoquin
+un augment salarial. Es tracta d’un estudi observacional sobre anuncis
+publicats, no d’un disseny que pugui eliminar tots els confusors ni
+comparar el mateix tipus d’oferta abans i després d’un canvi. Factors no
+inclosos, com ara el sector concret de la empresa, el nivell real de
+responsabilitat o les negociacions individuals, poden explicar part de
+les diferències observades. A més, el salari analitzat és el punt mig
+d’una forquilla publicada i no el salari efectivament cobrat.</p>
+<p>La conclusió és, per tant, més limitada però també més sòlida: en
+aquest conjunt d’ofertes existeixen associacions positives entre el
+salari i l’experiència, la mida de l’empresa i la detecció de PyTorch.
+Aquestes tendències permeten descriure el mercat observat i orientar
+noves anàlisis, però no permeten establir relacions causals ni
+extrapolar els resultats com una regla general.</p>
+</div>
 </div>
 <div id="codi" class="section level1">
 <h1>7. Codi</h1>

@@ -62,6 +62,8 @@ PR3_memoria.tex
 
 # PDF desactualitzat: treure aquesta línia quan es generi el PDF final
 PR3_memoria.pdf
+PR3_memoria_no_codi.Rmd
+PR3_memoria_no_codi.html
 
 # Enunciat de la pràctica
 M2.951_*.pdf
